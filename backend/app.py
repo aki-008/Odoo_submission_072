@@ -79,8 +79,19 @@ class Job(Base):
     id = Column(Integer, primary_key=True); booking_id = Column(Integer, ForeignKey("bookings.id"))
     start_meter = Column(Float); end_meter = Column(Float); stuck_hours = Column(Float, default=0)
     hours = Column(Float); area_acres = Column(Float, default=0); photo_name = Column(String, default="")
+    photo_data = Column(String, default="")  # downscaled JPEG data-URL uploaded by the operator (MVP)
     diesel_litres = Column(Float, default=0); farmer_confirmed = Column(Boolean, default=False); amount = Column(Float, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+class JobSession(Base):
+    """Live field session behind the operator's Start/Stop-meter buttons.
+    One active session per booking/operator: running <-> stuck (excluded timer) -> stopped -> completed (creates the Job + bill)."""
+    __tablename__ = "job_sessions"
+    id = Column(Integer, primary_key=True); booking_id = Column(Integer, ForeignKey("bookings.id"))
+    operator_id = Column(Integer, ForeignKey("operators.id"), nullable=True); machine_id = Column(Integer, ForeignKey("machines.id"), nullable=True)
+    status = Column(String, default="running")  # running|stuck|stopped|completed
+    start_meter = Column(Float); end_meter = Column(Float, nullable=True)
+    started_at = Column(DateTime, default=datetime.utcnow); stopped_at = Column(DateTime, nullable=True); completed_at = Column(DateTime, nullable=True)
+    stuck_started_at = Column(DateTime, nullable=True); stuck_seconds = Column(Float, default=0)  # accumulated closed stuck intervals
 class DieselLog(Base):
     __tablename__ = "diesel_logs"
     id = Column(Integer, primary_key=True); machine_id = Column(Integer, ForeignKey("machines.id"))
@@ -147,6 +158,9 @@ def ensure_user_link_columns():
             conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN is_deleted BOOLEAN DEFAULT 0")
         if "deleted_at" not in op_cols:
             conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN deleted_at DATETIME")
+        job_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(jobs)")}
+        if "photo_data" not in job_cols:
+            conn.exec_driver_sql("ALTER TABLE jobs ADD COLUMN photo_data VARCHAR DEFAULT ''")
 ensure_user_link_columns()
 
 app = FastAPI(title="Dharti Agri Rentals API")
@@ -355,7 +369,16 @@ class StatusIn(BaseModel):
     status: str
 class JobIn(BaseModel):
     booking_id: int; start_meter: float; end_meter: float; stuck_hours: float = 0
-    area_acres: float = 0; photo_name: str = ""; diesel_litres: float = 0; farmer_confirmed: bool = False
+    area_acres: float = 0; photo_name: str = ""; photo_data: str = ""; diesel_litres: float = 0; farmer_confirmed: bool = False
+class SessionStartIn(BaseModel):
+    booking_id: int; start_meter: float
+class StuckIn(BaseModel):
+    action: str  # start = machine stuck (stop the billable clock) | stop = resumed work
+class StopIn(BaseModel):
+    end_meter: float
+class SessionCompleteIn(BaseModel):
+    area_acres: float = 0; photo_name: str = ""; photo_data: str = ""
+    diesel_litres: float = 0; farmer_confirmed: bool = False; farmer_confirm_name: str = ""
 class DieselIn(BaseModel):
     machine_id: int; booking_id: int | None = None; litres: float; cost: float = 0
 class ToolIn(BaseModel):
@@ -639,34 +662,141 @@ def set_status(bid: int, body: StatusIn):
 def jobs():
     db = Session(); rows = db.query(Job).order_by(Job.id.desc()).all(); out = [d(j) for j in rows]; db.close(); return out
 
+def _finalize_job(db, b, *, start_meter, end_meter, stuck_hours, area_acres, photo_name="", photo_data="", diesel_litres=0, farmer_confirmed=False, farmer_confirm_name=""):
+    """Meter record -> Job + auto-bill. Shared by the plain job form and live meter sessions."""
+    hours = max(0.0, round(end_meter - start_meter - stuck_hours, 2))  # stuck time (black soil) not billed
+    qty = hours if SERVICES[b.service]["unit"] == "hour" else area_acres
+    f = db.get(Farmer, b.farmer_id)
+    amount = bill_amount(b.service, qty, f.group_discount_pct or 0)
+    job = Job(booking_id=b.id, start_meter=start_meter, end_meter=end_meter, stuck_hours=round(stuck_hours, 2),
+              hours=hours, area_acres=area_acres, photo_name=photo_name, photo_data=photo_data or "",
+              diesel_litres=diesel_litres, farmer_confirmed=farmer_confirmed, amount=amount); db.add(job)
+    if b.machine_id:
+        m = db.get(Machine, b.machine_id); m.hour_meter = end_meter; m.status = "available"
+        if diesel_litres: m.diesel_litres_total += diesel_litres
+    if b.operator_id:
+        o = db.get(Operator, b.operator_id); o.status = "available"
+        detail = f"Job #{b.id} completed — {SERVICES[b.service]['label']}: {hours}h billable, {stuck_hours}h stuck excluded, {area_acres} acres, {diesel_litres}L diesel"
+        if farmer_confirmed: detail += f" · farmer confirmed{f' by {farmer_confirm_name}' if farmer_confirm_name else ''} on screen"
+        db.add(OperatorLog(operator_id=o.id, kind="work", detail=detail))
+    b.status = "completed"; db.flush()
+    unit = SERVICES[b.service]["unit"]
+    line = f"{SERVICES[b.service]['label']}: {qty} {unit} x ₹{SERVICES[b.service]['rate']} = ₹{amount:,.0f}"
+    if f and f.group_discount_pct: line += f" (group −{f.group_discount_pct:g}%)"
+    if stuck_hours: line += f" | stuck {stuck_hours}h excluded"
+    inv = Invoice(farmer_id=b.farmer_id, booking_id=b.id, lines=line, amount=amount, due_date=(date.today() + timedelta(days=15)).isoformat())
+    db.add(inv); db.flush()
+    followup = None
+    if b.service == "harvester":  # every harvest -> straw reaper (protects Kisan Samman Nidhi / MSP)
+        followup = {"suggest": "straw_reaper", "reason": "Harvest done — book Straw Reaper next so farmer does not burn stubble (avoids losing Kisan Samman Nidhi + MSP for a year)."}
+    return job, inv, followup
+
 @app.post("/api/jobs")
 def complete_job(body: JobIn):
     """Operator's phone record: meter readings, area, photo, farmer confirm -> bill follows the record."""
     db = Session(); b = db.get(Booking, body.booking_id)
     if not b: raise HTTPException(404, "booking not found")
-    hours = max(0.0, round(body.end_meter - body.start_meter - body.stuck_hours, 2))  # stuck time (black soil) not billed
-    qty = hours if SERVICES[b.service]["unit"] == "hour" else body.area_acres
-    f = db.get(Farmer, b.farmer_id)
-    amount = bill_amount(b.service, qty, f.group_discount_pct or 0)
-    job = Job(**body.model_dump(), hours=hours, amount=amount); db.add(job)
-    if b.machine_id:
-        m = db.get(Machine, b.machine_id); m.hour_meter = body.end_meter; m.status = "available"
-        if body.diesel_litres: m.diesel_litres_total += body.diesel_litres
-    if b.operator_id:
-        o = db.get(Operator, b.operator_id); o.status = "available"
-        db.add(OperatorLog(operator_id=o.id, kind="work",
-                           detail=f"Job #{b.id} completed — {SERVICES[b.service]['label']}: {hours}h billable, {body.area_acres} acres, {body.diesel_litres}L diesel"))
-    b.status = "completed"; db.flush()
-    unit = SERVICES[b.service]["unit"]
-    line = f"{SERVICES[b.service]['label']}: {qty} {unit} x ₹{SERVICES[b.service]['rate']} = ₹{amount:,.0f}"
-    if f.group_discount_pct: line += f" (group −{f.group_discount_pct:g}%)"
-    if body.stuck_hours: line += f" | stuck {body.stuck_hours}h excluded"
-    inv = Invoice(farmer_id=b.farmer_id, booking_id=b.id, lines=line, amount=amount, due_date=(date.today() + timedelta(days=15)).isoformat())
-    db.add(inv); db.commit(); db.refresh(job); db.refresh(inv)
-    followup = None
-    if b.service == "harvester":  # every harvest -> straw reaper (protects Kisan Samman Nidhi / MSP)
-        followup = {"suggest": "straw_reaper", "reason": "Harvest done — book Straw Reaper next so farmer does not burn stubble (avoids losing Kisan Samman Nidhi + MSP for a year)."}
+    job, inv, followup = _finalize_job(db, b, start_meter=body.start_meter, end_meter=body.end_meter, stuck_hours=body.stuck_hours,
+                                       area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
+                                       diesel_litres=body.diesel_litres, farmer_confirmed=body.farmer_confirmed)
+    db.commit(); db.refresh(job); db.refresh(inv)
     out = {**d(job), "invoice_id": inv.id, "followup": followup}; db.close(); return out
+
+# ---------------- live meter sessions (operator Start / Stuck / Stop buttons) ----------------
+def _session_out(db, s):
+    now = datetime.utcnow()
+    stuck = s.stuck_seconds or 0
+    if s.status == "stuck" and s.stuck_started_at: stuck += (now - s.stuck_started_at).total_seconds()
+    end = s.stopped_at or now
+    elapsed = max(0.0, (end - s.started_at).total_seconds()) if s.started_at else 0
+    b = db.get(Booking, s.booking_id); f = db.get(Farmer, b.farmer_id) if b else None
+    m = db.get(Machine, s.machine_id) if s.machine_id else None
+    return d(s, stuck_hours=round(stuck / 3600, 2), elapsed_seconds=round(elapsed),
+             working_seconds=round(max(0.0, elapsed - stuck)),
+             farmer_name=f.name if f else "", village=f.village if f else "",
+             service=b.service if b else "", machine_name=m.name if m else "")
+
+def _close_stuck(s, now):
+    if s.stuck_started_at: s.stuck_seconds = (s.stuck_seconds or 0) + (now - s.stuck_started_at).total_seconds()
+    s.stuck_started_at = None
+
+@app.get("/api/job-sessions")
+def job_sessions(operator_id: int | None = None):
+    db = Session(); q = db.query(JobSession).order_by(JobSession.id.desc())
+    if operator_id: q = q.filter(JobSession.operator_id == operator_id)
+    out = [_session_out(db, s) for s in q.all()]; db.close(); return out
+
+@app.post("/api/job-sessions")
+def start_session(body: SessionStartIn):
+    """▶ Start meter: opens the live timer for this booking at the entered hour-meter reading."""
+    if body.start_meter < 0: raise HTTPException(400, "Start meter cannot be negative")
+    db = Session(); b = db.get(Booking, body.booking_id)
+    if not b: raise HTTPException(404, "booking not found")
+    if b.status in ("completed", "cancelled"): db.close(); raise HTTPException(409, f"booking #{b.id} is already {b.status}")
+    live = db.query(JobSession).filter(JobSession.status.in_(["running", "stuck", "stopped"])).all()
+    if any(s.booking_id == b.id for s in live): db.close(); raise HTTPException(409, "This job's meter is already running")
+    if b.operator_id and any(s.operator_id == b.operator_id for s in live):
+        db.close(); raise HTTPException(409, "You already have a job running — stop & complete it before starting another")
+    s = JobSession(booking_id=b.id, operator_id=b.operator_id, machine_id=b.machine_id, start_meter=body.start_meter)
+    db.add(s); b.status = "in_progress"
+    if b.machine_id: db.get(Machine, b.machine_id).status = "busy"
+    if b.operator_id:
+        o = db.get(Operator, b.operator_id); o.status = "on_job"
+        db.add(OperatorLog(operator_id=o.id, kind="work", detail=f"Job #{b.id} meter started at {body.start_meter}h — timer running"))
+    db.commit(); db.refresh(s); out = _session_out(db, s); db.close(); return out
+
+@app.post("/api/job-sessions/{sid}/stuck")
+def toggle_stuck(sid: int, body: StuckIn):
+    """⏸ Stuck button: starts/stops the excluded stuck timer (wet black soil, refuelling waits, etc.)."""
+    if body.action not in ("start", "stop"): raise HTTPException(400, "action must be start or stop")
+    db = Session(); s = db.get(JobSession, sid)
+    if not s: raise HTTPException(404, "session not found")
+    if s.status not in ("running", "stuck"): db.close(); raise HTTPException(409, "Stuck timer only works while the meter is running — start the job first")
+    now = datetime.utcnow()
+    if body.action == "start":
+        if s.status == "stuck": db.close(); raise HTTPException(409, "Already marked stuck")
+        s.stuck_started_at = now; s.status = "stuck"
+        detail = f"Job #{s.booking_id} marked STUCK — stuck time excluded from bill"
+    else:
+        if s.status != "stuck": db.close(); raise HTTPException(409, "Not marked stuck right now")
+        _close_stuck(s, now); s.status = "running"
+        detail = f"Job #{s.booking_id} resumed work — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck so far (excluded)"
+    if s.operator_id: db.add(OperatorLog(operator_id=s.operator_id, kind="work", detail=detail))
+    db.commit(); out = _session_out(db, s); db.close(); return out
+
+@app.post("/api/job-sessions/{sid}/stop")
+def stop_session(sid: int, body: StopIn):
+    """⏹ Stop meter: freezes end-meter + total stuck time; acres/photo/farmer-confirm then complete the bill."""
+    db = Session(); s = db.get(JobSession, sid)
+    if not s: raise HTTPException(404, "session not found")
+    if s.status not in ("running", "stuck"): db.close(); raise HTTPException(409, "Meter is not running for this job")
+    if body.end_meter < s.start_meter: db.close(); raise HTTPException(400, f"End meter ({body.end_meter}h) cannot be less than start meter ({s.start_meter}h)")
+    now = datetime.utcnow(); _close_stuck(s, now)
+    s.end_meter = body.end_meter; s.stopped_at = now; s.status = "stopped"
+    if s.operator_id:
+        db.add(OperatorLog(operator_id=s.operator_id, kind="work",
+                           detail=f"Job #{s.booking_id} meter stopped at {body.end_meter}h — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck excluded, awaiting acres/photo/farmer confirm"))
+    db.commit(); out = _session_out(db, s); db.close(); return out
+
+@app.post("/api/job-sessions/{sid}/complete")
+def complete_session(sid: int, body: SessionCompleteIn):
+    """Finish a stopped session: acres + field photo + farmer confirmation (+ diesel) -> Job & bill, machine/operator released."""
+    db = Session(); s = db.get(JobSession, sid)
+    if not s: raise HTTPException(404, "session not found")
+    if s.status != "stopped": db.close(); raise HTTPException(409, "Stop the meter first, then record acres, photo and farmer confirmation")
+    if not body.farmer_confirmed: db.close(); raise HTTPException(400, "Farmer confirmation is required — show the billable hours/acres to the farmer and tick confirm")
+    if not body.photo_name and not body.photo_data: db.close(); raise HTTPException(400, "Field photo is required — upload a photo of the finished field")
+    if body.area_acres <= 0: db.close(); raise HTTPException(400, "Area covered (acres) must be greater than zero")
+    b = db.get(Booking, s.booking_id)
+    if not b: db.close(); raise HTTPException(404, "booking not found")
+    stuck_hours = round((s.stuck_seconds or 0) / 3600, 2)
+    job, inv, followup = _finalize_job(db, b, start_meter=s.start_meter, end_meter=s.end_meter, stuck_hours=stuck_hours,
+                                       area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
+                                       diesel_litres=body.diesel_litres, farmer_confirmed=True,
+                                       farmer_confirm_name=body.farmer_confirm_name.strip())
+    s.status = "completed"; s.completed_at = datetime.utcnow()
+    db.commit(); db.refresh(job); db.refresh(inv)
+    out = {**d(job), "invoice_id": inv.id, "followup": followup, "session_id": s.id, "session_status": s.status}; db.close(); return out
 
 @app.post("/api/diesel")
 def diesel(body: DieselIn):

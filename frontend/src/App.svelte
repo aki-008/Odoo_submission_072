@@ -42,6 +42,7 @@
   let tools: any[] = $state([]); let issues: any[] = $state([]); let spares: any[] = $state([]);
   let breakdowns: any[] = $state([]); let invoices: any[] = $state([]); let dieselLogs: any[] = $state([]);
   let operatorLogs: any[] = $state([]);
+  let jobSessions: any[] = $state([]);
   let dash: any = $state(null); let period = $state('season');
   let services: Record<string, any> = $state({});
   const BIGHA = 0.27; // MP bigha → acre (district-varying; shown in UI)
@@ -52,15 +53,16 @@
     catch (e: any) { err = e.message; }
   }
   async function loadAll() {
-    const [h, f, fl, m, o, b, j, t, ti, s, br, inv, dl, d, ol] = await Promise.all([
+    const [h, f, fl, m, o, b, j, t, ti, s, br, inv, dl, d, ol, js] = await Promise.all([
       api.get('/api/health'), api.get('/api/farmers'), api.get('/api/fields'), api.get('/api/machines'),
       api.get('/api/operators'), api.get('/api/bookings'), api.get('/api/jobs'), api.get('/api/tools'),
       api.get('/api/tool-issues'), api.get('/api/spares'), api.get('/api/breakdowns'), api.get('/api/invoices'),
       api.get('/api/diesel'), api.get(`/api/dashboard?period=${period}`), api.get('/api/operator-logs'),
+      api.get('/api/job-sessions'),
     ]);
     services = h.services; farmers = f; fields = fl; machines = m; operators = o; bookings = b;
     jobs = j; tools = t; issues = ti; spares = s; breakdowns = br; invoices = inv; dieselLogs = dl; dash = d;
-    operatorLogs = ol;
+    operatorLogs = ol; jobSessions = js;
     for (const bk of b) assign[bk.id] ??= { machine_id: 0, operator_id: 0, start: '', end: '' };
     for (const i of ti) retDamage[i.id] ??= 0;
     for (const iv of inv) pay[iv.id] ??= { amount: 0, method: 'cash' };
@@ -262,7 +264,7 @@
   {/if}
 
   {#if tab === 'operator'}
-    <OperatorPage {bookings} {machines} {farmers} {operators} {jobs} {dieselLogs} {services} {user} {act} refresh={loadAll} go={(t: string) => (tab = t)} />
+    <OperatorPage {bookings} {machines} {farmers} {operators} {jobs} {dieselLogs} {jobSessions} {operatorLogs} {services} {user} {act} refresh={loadAll} go={(t: string) => (tab = t)} />
   {/if}
 
   {#if tab === 'farmer'}
