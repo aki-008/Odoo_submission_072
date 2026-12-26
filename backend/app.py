@@ -18,7 +18,10 @@ import pandas as pd
 from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, func
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
-engine = create_engine("sqlite:///dharti.db", connect_args={"check_same_thread": False})
+DB_URL = os.environ.get("DATABASE_URL") or (
+    "sqlite:////tmp/dharti.db" if os.environ.get("VERCEL") else "sqlite:///dharti.db"
+)
+engine = create_engine(DB_URL, connect_args={"check_same_thread": False} if DB_URL.startswith("sqlite") else {})
 Base = declarative_base()
 Session = sessionmaker(bind=engine)
 
@@ -143,6 +146,8 @@ Base.metadata.create_all(engine)
 
 def ensure_user_link_columns():
     """Lightweight migration for DBs created before role-linked logins existed."""
+    if not DB_URL.startswith("sqlite"):
+        return
     with engine.begin() as conn:
         cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
         if "operator_id" not in cols:
@@ -217,13 +222,17 @@ LEGACY_DEMO_EMAILS = ("owner@dharti.in", "manager@dharti.in", "operator@dharti.i
 def _read_admin_creds():
     return {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
 def _write_admin_creds(email: str = ADMIN_EMAIL, password: str = ADMIN_PASSWORD):
-    with open(ADMIN_CRED_FILE, "w", encoding="utf-8") as f:
-        f.write(f"email={email}\npassword={password}\n")
+    try:
+        with open(ADMIN_CRED_FILE, "w", encoding="utf-8") as f:
+            f.write(f"email={email}\npassword={password}\n")
+        saved_msg = f"  Saved to: {ADMIN_CRED_FILE}"
+    except OSError:
+        saved_msg = "  (Read-only filesystem — skipped saving credentials file)"
     print("\n" + "=" * 68)
     print("DHARTI ADMIN LOGIN CREDENTIALS (keep these safe)")
     print(f"  Login ID: {email}")
     print(f"  Password: {password}")
-    print(f"  Saved to: {ADMIN_CRED_FILE}")
+    print(saved_msg)
     print("=" * 68 + "\n")
 def _bearer_user(request: Request, db):
     auth = request.headers.get("authorization", "")
@@ -302,8 +311,18 @@ def seed(db):
     ])
     db.commit()
 
+_initialized = False
+
+def _ensure_initialized():
+    global _initialized
+    if _initialized:
+        return
+    _startup()
+    _initialized = True
+
 @app.on_event("startup")
 def _startup():
+    global _initialized
     db = Session()
     try:
         seed(db)
@@ -332,6 +351,7 @@ def _startup():
             db.commit()
         _write_admin_creds(ADMIN_EMAIL, ADMIN_PASSWORD)
         db.commit()
+        _initialized = True
     finally: db.close()
 
 class RegisterIn(BaseModel):
@@ -341,6 +361,7 @@ class LoginIn(BaseModel):
 
 @app.post("/api/auth/register")
 def register(body: RegisterIn):
+    _ensure_initialized()
     if body.role != "farmer":
         raise HTTPException(403, "Only farmers can sign up. Admin, manager and operator accounts are created by the Dharti admin.")
     if "@" not in body.email or len(body.password) < 6: raise HTTPException(400, "Valid email and password of at least 6 characters required")
@@ -356,6 +377,7 @@ def register(body: RegisterIn):
 
 @app.post("/api/auth/login")
 def login(body: LoginIn):
+    _ensure_initialized()
     db = Session(); u = db.query(User).filter(User.email == body.email.strip().lower()).first()
     if not u or not verify_pw(body.password, u.password_hash): db.close(); raise HTTPException(401, "Invalid email or password")
     if u.role == "operator" and u.operator_id:  # manager sees every operator login time
