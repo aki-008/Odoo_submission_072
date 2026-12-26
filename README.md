@@ -5,7 +5,7 @@ Svelte 5 frontend (`frontend/`) + FastAPI/SQLite backend (`backend/`).
 
 ## Run
 ```powershell
-# backend (terminal 1) — http://localhost:8000/docs  (uv creates .venv from pyproject.toml + uv.lock)
+# backend (terminal 1) — http://localhost:8000/docs  (uv creates .venv from pyproject.toml + uv.lock; Python pinned to 3.15)
 cd backend; uv sync; uv run uvicorn app:app --reload --port 8000
 # frontend (terminal 2) — http://localhost:5173  (/api proxied to backend)
 cd frontend; npm install; npm run dev

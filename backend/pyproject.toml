@@ -2,7 +2,7 @@
 name = "dharti-backend"
 version = "0.1.0"
 description = "Dharti Agri Rentals API (FastAPI + SQLite)"
-requires-python = ">=3.11"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "fastapi",
     "uvicorn[standard]",
@@ -12,3 +12,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+prerelease = "allow"  # Python 3.15 is currently alpha (3.15.0a3)
+
