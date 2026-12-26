@@ -74,9 +74,15 @@
   const pending = $derived(bookings.filter((b) => b.status === 'pending'));
   const jobHours = $derived(Math.max(0, job.end_meter - job.start_meter - job.stuck_hours));
   function copyShare() { navigator.clipboard?.writeText(dash?.share_summary ?? ''); ok = 'Summary copied — paste it anywhere to share these numbers.'; }
-  function downloadCsv() {
-    const rows = [['machine', 'type', 'income', 'net', 'engine_hours', 'status'], ...(dash?.machines ?? []).map((m: any) => [m.machine, m.type, m.income, m.net, m.engine_hours, m.status])];
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' })); a.download = 'dharti-machines.csv'; a.click();
+  async function downloadCsv() {
+    try {
+      const token = localStorage.getItem('dharti_token');
+      const r = await fetch(`/api/dashboard/export.csv?period=${period}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!r.ok) throw new Error(`CSV export failed (${r.status})`);
+      const blob = await r.blob();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dharti-machines-${period}.csv`; a.click();
+      ok = 'Machine CSV exported ✓ (pandas, curated)';
+    } catch (e: any) { err = e.message; }
   }
 </script>
 

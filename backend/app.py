@@ -7,11 +7,13 @@ Maps the problem-statement scenes to working endpoints:
  spares, straw-reaper follow-up -> owner dashboard (per-machine P&L, dues by
  village, operator pay, 40% harvester subsidy).
 """
-import base64, hashlib, hmac, json as _json, os, secrets, time
+import base64, csv, hashlib, hmac, json as _json, os, secrets, time
 from datetime import datetime, timedelta, date
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
+import pandas as pd
 from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, func
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
@@ -500,7 +502,9 @@ def dashboard(period: str = "season"):
     for inv in db.query(Invoice).all():
         bal = inv.amount - inv.paid
         if bal > 0:
-            f = db.get(Farmer, inv.farmer_id); dues_by_village[f.village] = dues_by_village.get(f.village, 0) + bal
+            f = db.get(Farmer, inv.farmer_id)
+            village = f.village.strip() if f and f.village and f.village.strip() else "Unknown"
+            dues_by_village[village] = dues_by_village.get(village, 0) + bal
     op_pay = {}
     for job in db.query(Job).all():
         b = db.get(Booking, job.booking_id)
@@ -518,3 +522,31 @@ def dashboard(period: str = "season"):
                             f"dues ₹{out['total_dues']:,.0f} across {len(dues_by_village)} villages, "
                             f"{out['pending_bookings']} bookings pending.")
     db.close(); return out
+
+MACHINE_CSV_COLUMNS = ["machine", "type", "status", "income", "engine_hours", "utilisation_jobs",
+                       "diesel_litres", "running_cost_est", "net", "service_due"]
+MACHINE_CSV_NUMERIC = ["income", "engine_hours", "diesel_litres", "running_cost_est", "net"]
+MACHINE_CSV_TEXT = ["machine", "type", "status"]
+
+@app.get("/api/dashboard/export.csv")
+def export_machines_csv(period: str = "season"):
+    """Machine P&L as CSV, built with pandas.
+
+    Data curation before writing (lossless round-trip): text cells are
+    None/NaN -> "" and whitespace-collapsed to one line, numeric columns are
+    coerced (bad values -> 0) and rounded to 2dp, service_due -> yes/no.
+    QUOTE_MINIMAL then quotes any cell containing a comma/quote/newline
+    (e.g. "Combine Harvester CH1 (new, subsidised)") instead of shifting
+    columns, which the old hand-joined frontend CSV did.
+    """
+    rows = dashboard(period)["machines"]
+    df = pd.DataFrame(rows, columns=MACHINE_CSV_COLUMNS)
+    for col in MACHINE_CSV_TEXT:
+        df[col] = df[col].fillna("").astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
+    for col in MACHINE_CSV_NUMERIC:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).round(2)
+    df["utilisation_jobs"] = pd.to_numeric(df["utilisation_jobs"], errors="coerce").fillna(0).astype(int)
+    df["service_due"] = df["service_due"].fillna(False).map(lambda v: "yes" if v is True or v == True else "no")
+    csv_text = df.to_csv(index=False, quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
+    return Response(csv_text.encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="dharti-machines-{period}.csv"'})
