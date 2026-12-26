@@ -1,13 +1,17 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { api, inr } from './api';
+  import AdminPanel from './AdminPanel.svelte';
 
-  let { dash, period = 'season', machines = [], breakdowns = [], spares = [], onPeriod }: any = $props();
+  // Owner dashboard — core owner duties only:
+  // profit per month · manager/operator logins · busy/idle summary · khata dues · operator pay · alerts.
+  // Day-to-day operations (bookings, jobs, tools, salary logging, payments...) live on the manager desk.
+  let { dash, period = 'season', machines = [], breakdowns = [], spares = [], operators = [], user, act, refresh, onPeriod }: any = $props();
+
   let note = $state(''); let errNote = $state('');
+  let profit = $state<any>(null);
 
-  async function setPeriod(p: string) {
-    note = ''; errNote = '';
-    await onPeriod(p);
-  }
+  async function setPeriod(p: string) { note = ''; errNote = ''; await onPeriod(p); }
   function copyShare() {
     navigator.clipboard?.writeText(dash?.share_summary ?? '');
     note = 'Summary copied — paste it anywhere to share these numbers.';
@@ -20,15 +24,34 @@
       if (!r.ok) throw new Error(`CSV export failed (${r.status})`);
       const blob = await r.blob();
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dharti-machines-${period}.csv`; a.click();
-      note = 'Machine CSV exported ✓ (pandas, curated)';
+      note = 'Machine CSV exported ✓';
     } catch (e: any) { errNote = e.message; }
   }
+
+  async function loadProfit() {
+    try { profit = await api.get('/api/owner/profit'); } catch (e: any) { errNote = e.message; }
+  }
+  onMount(loadProfit);
+
+  const monthLabel = (k: string) => new Date(`${k}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+  const thisMonth = $derived(profit?.months?.[profit.months.length - 1] ?? null);
+  const last6 = $derived(profit ? [...profit.months].slice(-6).reverse() : []);
+
+  const busyMachines = $derived(machines.filter((m: any) => m.status === 'busy').length);
+  const idleMachines = $derived(machines.filter((m: any) => m.status === 'available').length);
+  const brokenMachines = $derived(machines.filter((m: any) => m.status === 'breakdown').length);
+  const busyOps = $derived(operators.filter((o: any) => o.status === 'on_job').length);
+  const idleOps = $derived(operators.filter((o: any) => o.status === 'available').length);
+  const leaveOps = $derived(operators.filter((o: any) => o.status === 'on_leave').length);
+  const serviceDue = $derived(machines.filter((m: any) => m.service_due).map((m: any) => m.name));
+  const openBreakdowns = $derived(breakdowns.filter((b: any) => b.status !== 'resolved').map((b: any) => b.machine_name));
+  const lowSpares = $derived(spares.filter((s: any) => s.low).map((s: any) => `${s.name} (${s.qty} left)`));
 </script>
 
 <div style="display:grid;gap:1rem">
   <div>
     <h2 style="margin:0">👑 Owner dashboard</h2>
-    <small style="color:var(--muted)">Income, per-machine profit, dues, operator pay and subsidy — today, this week or the whole season.</small>
+    <small style="color:var(--muted)">Core owner work only — profit, logins, fleet utilisation, khata and subsidy. Day-to-day operations belong to the manager desk.</small>
   </div>
 
   {#if note}<div class="ok">{note}</div>{/if}{#if errNote}<div class="err">{errNote}</div>{/if}
@@ -37,34 +60,63 @@
     {#each ['today', 'week', 'season'] as p}<button class="btn {period === p ? '' : 'ghost'}" onclick={() => setPeriod(p)}>{p}</button>{/each}
     <button class="btn ghost" onclick={copyShare}>📋 Copy share summary</button>
     <button class="btn ghost" onclick={downloadCsv}>⬇ Machine CSV</button>
+    <button class="btn ghost" onclick={async () => { await refresh(); await loadProfit(); }}>↻ Refresh</button>
   </div>
 
   {#if dash}
     <div class="grid cols3">
       <div class="card"><small>Income ({dash.period})</small><h2>{inr(dash.total_income)}</h2></div>
-      <div class="card"><small>Money owed by farmers</small><h2>{inr(dash.total_dues)}</h2><small>{Object.entries(dash.dues_by_village).map(([v, a]) => `${v}: ${inr(Number(a))}`).join(' · ') || 'no dues'}</small></div>
-      <div class="card"><small>Pending bookings (fair queue)</small><h2>{dash.pending_bookings}</h2><small>{dash.late_tools} tool issue(s) out (check overdue in Tools)</small></div>
+      <div class="card"><small>This month's profit</small><h2>{profit ? inr(thisMonth.profit) : '—'}</h2><small>{profit ? `${monthLabel(thisMonth.month)} · income ${inr(thisMonth.income)} − diesel ${inr(thisMonth.diesel_cost)} − operator pay ${inr(thisMonth.operator_pay)}` : 'loading…'}</small></div>
+      <div class="card"><small>Khata owed by farmers</small><h2>{inr(dash.total_dues)}</h2><small>{Object.entries(dash.dues_by_village).map(([v, a]) => `${v}: ${inr(Number(a))}`).join(' · ') || 'no dues'}</small></div>
       <div class="card"><small>40% subsidy — {dash.subsidy?.asset}</small><h3>{inr(dash.subsidy?.claim_amount)} claim</h3><small>{dash.subsidy?.status}</small></div>
-    </div>
-
-    <div class="card"><h3 style="margin-top:0">Which machines made money, which sat idle?</h3>
-      <table><thead><tr><th>Machine</th><th>Status</th><th>Income</th><th>Engine hrs (jobs)</th><th>Diesel est. cost</th><th>Net</th><th>Service</th></tr></thead><tbody>
-        {#each dash.machines as m}<tr><td>{m.machine}</td><td><span class="pill {m.status === 'breakdown' ? 'red' : m.status === 'busy' ? 'amber' : 'grey'}">{m.status}</span></td>
-          <td>{inr(m.income)}</td><td>{m.engine_hours}</td><td>{inr(m.running_cost_est)}</td><td>{inr(m.net)}</td>
-          <td>{#if m.service_due}<span class="pill red">SERVICE DUE</span>{:else}ok{/if}</td></tr>{/each}</tbody></table>
-    </div>
-
-    <div class="grid cols2">
-      <div class="card"><h3 style="margin-top:0">Operator pay (by hours worked)</h3>
-        {#each dash.operator_pay as o}<p>{o.operator} — {inr(o.pay)}</p>{:else}<p>No completed jobs yet this period.</p>{/each}</div>
-      <div class="card"><h3 style="margin-top:0">Today's alerts</h3>
-        {#each machines.filter((m: any) => m.service_due) as m}<p>⚠ {m.name}: service due ({m.hours_since_service}h since last, interval {m.service_interval}h)</p>{/each}
-        {#each breakdowns.filter((b: any) => b.status !== 'resolved') as b}<p>🚨 Breakdown: {b.machine_name} — {b.description} (mechanic notified: {b.mechanic_notified ? 'yes' : 'no'}, {b.farmers_notified} farmer(s) told)</p>{/each}
-        {#each spares.filter((s: any) => s.low) as s}<p>📦 Low spare: {s.name} — {s.qty} left (min {s.min_qty})</p>{/each}
-        {#if !machines.some((m: any) => m.service_due) && !breakdowns.some((b: any) => b.status !== 'resolved') && !spares.some((s: any) => s.low)}<p>✅ No service, breakdown or spare alerts.</p>{/if}
-      </div>
     </div>
   {:else}
     <p>Loading dashboard…</p>
   {/if}
+
+  <!-- profit per month (compact: last 6 months) -->
+  <div class="card">
+    <h3 style="margin-top:0">📈 Profit per month</h3>
+    <p><small>Profit = billed income − diesel cost (est. ₹95/L) − operator pay earned. Collected = cash/UPI/mandi actually received.</small></p>
+    {#if profit}
+      <table>
+        <thead><tr><th>Month</th><th>Income</th><th>Collected</th><th>Profit</th></tr></thead>
+        <tbody>
+          {#each last6 as m}
+            <tr><td><b>{monthLabel(m.month)}</b></td><td>{inr(m.income)}</td><td>{inr(m.collected)}</td><td><b>{inr(m.profit)}</b></td></tr>
+          {/each}
+          <tr><td><b>12-month total</b></td><td><b>{inr(profit.totals.income)}</b></td><td><b>{inr(profit.totals.collected)}</b></td><td><b>{inr(profit.totals.profit)}</b></td></tr>
+        </tbody>
+      </table>
+    {:else}
+      <p><small>Loading monthly profit…</small></p>
+    {/if}
+  </div>
+
+  <div class="grid cols2">
+    <!-- busy / idle summary -->
+    <div class="card"><h3 style="margin-top:0">🚜 Busy & idle</h3>
+      <p><small>Machines</small><br /><b>{busyMachines} busy</b> · {idleMachines} idle · {brokenMachines} broken <small>(of {machines.length})</small></p>
+      <p><small>Operators</small><br /><b>{busyOps} on job</b> · {idleOps} idle · {leaveOps} on leave <small>(of {operators.length})</small></p>
+    </div>
+    <!-- operator pay -->
+    <div class="card"><h3 style="margin-top:0">👷 Operator pay ({period})</h3>
+      {#if dash}{#each dash.operator_pay as o}<p>{o.operator} — {inr(o.pay)}</p>{:else}<p>No completed jobs yet this period.</p>{/each}{/if}
+    </div>
+  </div>
+
+  <!-- manager & operator logins (owner's core duty) -->
+  <div class="card">
+    <h3 style="margin-top:0">🔐 Manager & operator logins</h3>
+    <p><small>Only farmers can self-signup — create every manager and operator login ID + password here.</small></p>
+    <AdminPanel {user} {act} refresh={refresh} />
+  </div>
+
+  <!-- alerts -->
+  <div class="card"><h3 style="margin-top:0">🚨 Alerts</h3>
+    {#if serviceDue.length}<p>⚠ Service due: {serviceDue.join(', ')}</p>{/if}
+    {#if openBreakdowns.length}<p>🚨 Breakdowns open: {openBreakdowns.join(', ')}</p>{/if}
+    {#if lowSpares.length}<p>📦 Low spares: {lowSpares.join(', ')}</p>{/if}
+    {#if !serviceDue.length && !openBreakdowns.length && !lowSpares.length}<p>✅ No service, breakdown or spare alerts.</p>{/if}
+  </div>
 </div>

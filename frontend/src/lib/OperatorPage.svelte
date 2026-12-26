@@ -81,7 +81,7 @@
     <div class="card">
       <h3 style="margin-top:0">Operator profile not linked yet</h3>
       <p>Your login <b>{user?.email}</b> is not linked to a fleet operator record, so there are no assigned jobs to show.</p>
-      <p><small>Ask the owner or manager to add an operator with your name (or use the demo operator login <b>operator@dharti.in</b>).</small></p>
+      <p><small>Ask the admin to create or link your operator login from the Admin · logins page.</small></p>
       <button class="btn ghost" onclick={() => go('operator')}>Refresh my dashboard</button>
     </div>
   {:else}

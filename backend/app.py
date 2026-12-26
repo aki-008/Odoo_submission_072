@@ -10,7 +10,7 @@ Maps the problem-statement scenes to working endpoints:
 import base64, csv, hashlib, hmac, json as _json, os, secrets, time
 from io import BytesIO
 from datetime import datetime, timedelta, date
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -193,6 +193,40 @@ def user_from_token(db, token: str):
 def public_user(u): return {"id": u.id, "name": u.name, "email": u.email, "role": u.role,
                              "operator_id": u.operator_id, "farmer_id": u.farmer_id}
 
+# ---------------- admin credentials (static login ID + password) ----------------
+ADMIN_CRED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_credentials.txt")
+ADMIN_EMAIL = "admin-f0748b9d@dharti.in"
+ADMIN_PASSWORD = "3zLLJiK5zfssrJ"
+LEGACY_DEMO_EMAILS = ("owner@dharti.in", "manager@dharti.in", "operator@dharti.in", "farmer@dharti.in")
+def _read_admin_creds():
+    return {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+def _write_admin_creds(email: str = ADMIN_EMAIL, password: str = ADMIN_PASSWORD):
+    with open(ADMIN_CRED_FILE, "w", encoding="utf-8") as f:
+        f.write(f"email={email}\npassword={password}\n")
+    print("\n" + "=" * 68)
+    print("DHARTI ADMIN LOGIN CREDENTIALS (keep these safe)")
+    print(f"  Login ID: {email}")
+    print(f"  Password: {password}")
+    print(f"  Saved to: {ADMIN_CRED_FILE}")
+    print("=" * 68 + "\n")
+def _bearer_user(request: Request, db):
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        raise HTTPException(401, "Not logged in")
+    u = user_from_token(db, auth[7:])
+    if not u:
+        raise HTTPException(401, "Session expired — please log in again")
+    return u
+def require_owner(request: Request):
+    db = Session()
+    try:
+        u = _bearer_user(request, db)
+        if u.role != "owner":
+            raise HTTPException(403, "Admin (owner) access only")
+        return u
+    finally:
+        db.close()
+
 # ---------------- seed ----------------
 def seed(db):
     if db.query(Farmer).count(): return
@@ -242,52 +276,52 @@ def _startup():
     db = Session()
     try:
         seed(db)
-        if not db.query(User).filter(User.email == "owner@dharti.in").first():
-            db.add(User(name="Dharti Owner", email="owner@dharti.in", password_hash=hash_pw("dharti123"), role="owner"))
+        # Remove the old hard-coded demo logins: only farmers self-signup;
+        # admin creates manager/operator credentials.
+        for u in db.query(User).filter(User.email.in_(LEGACY_DEMO_EMAILS)).all():
+            if u.role != "owner":
+                db.delete(u)
+        for op in db.query(Operator).filter(Operator.login_email == "operator@dharti.in").all():
+            op.login_email = ""; op.login_password = ""
+        db.flush()
+        owner = db.query(User).filter(User.role == "owner").order_by(User.id.asc()).first()
+        needs_new = (
+            owner is None
+            or owner.email.lower() != ADMIN_EMAIL.lower()
+            or not verify_pw(ADMIN_PASSWORD, owner.password_hash)
+        )
+        if needs_new:
+            email, password = ADMIN_EMAIL, ADMIN_PASSWORD
+            if owner is None:
+                owner = User(name="Dharti Admin", role="owner")
+                db.add(owner)
+            else:
+                owner.name = owner.name or "Dharti Admin"
+            owner.email, owner.password_hash = email, hash_pw(password)
             db.commit()
-        if not db.query(User).filter(User.email == "manager@dharti.in").first():
-            db.add(User(name="Dharti Manager", email="manager@dharti.in", password_hash=hash_pw("manager123"), role="manager"))
-            db.commit()
-        demo_op = db.query(Operator).filter(Operator.is_deleted == False).order_by(Operator.id.asc()).first()
-        if demo_op and not demo_op.login_email: demo_op.login_email = "operator@dharti.in"
-        if demo_op and not demo_op.login_password: demo_op.login_password = "operator123"  # seeded demo credential
-        if demo_op and not db.query(User).filter(User.email == "operator@dharti.in").first():
-            db.add(User(name=demo_op.name, email="operator@dharti.in", password_hash=hash_pw("operator123"),
-                        role="operator", operator_id=demo_op.id))
-        if not db.query(User).filter(User.email == "farmer@dharti.in").first():
-            f = db.query(Farmer).order_by(Farmer.id.asc()).first()
-            db.add(User(name="Ramesh Patel", email="farmer@dharti.in", password_hash=hash_pw("farmer123"),
-                        role="farmer", farmer_id=f.id if f else None))
-        # keep the manager-visible credential vault in sync for existing linked operators
-        for op in db.query(Operator).filter(Operator.is_deleted == False).all():
-            u = db.query(User).filter(User.operator_id == op.id).first()
-            if u and not op.login_email: op.login_email = u.email
+        _write_admin_creds(ADMIN_EMAIL, ADMIN_PASSWORD)
         db.commit()
     finally: db.close()
 
 class RegisterIn(BaseModel):
-    name: str; email: str; password: str; role: str = "staff"
+    name: str; email: str; password: str; role: str = "farmer"
 class LoginIn(BaseModel):
     email: str; password: str
 
 @app.post("/api/auth/register")
 def register(body: RegisterIn):
+    if body.role != "farmer":
+        raise HTTPException(403, "Only farmers can sign up. Admin, manager and operator accounts are created by the Dharti admin.")
     if "@" not in body.email or len(body.password) < 6: raise HTTPException(400, "Valid email and password of at least 6 characters required")
-    if body.role not in ("owner", "manager", "operator", "farmer", "staff"): raise HTTPException(400, "Invalid role")
-    if body.role == "operator":
-        raise HTTPException(403, "Operator accounts are created by the manager. Please log in with the ID and password your manager gave you.")
+    if not body.name.strip(): raise HTTPException(400, "Full name is required")
+    email = body.email.strip().lower()
     db = Session()
-    if db.query(User).filter(User.email == body.email.lower()).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
-    u = User(name=body.name, email=body.email.lower(), password_hash=hash_pw(body.password), role=body.role)
-    # Link staff/farmer signups to their existing profile by name (so their role dashboard opens scoped data).
-    if body.role == "operator":
-        op = db.query(Operator).filter(func.lower(Operator.name) == body.name.strip().lower()).first()
-        if op: u.operator_id = op.id
-    elif body.role == "farmer":
-        f = db.query(Farmer).filter(func.lower(Farmer.name) == body.name.strip().lower()).first()
-        if not f:
-            f = Farmer(name=body.name.strip() or "Farmer"); db.add(f); db.flush()
-        u.farmer_id = f.id
+    if db.query(User).filter(User.email == email).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
+    u = User(name=body.name.strip(), email=email, password_hash=hash_pw(body.password), role="farmer")
+    f = db.query(Farmer).filter(func.lower(Farmer.name) == body.name.strip().lower()).first()
+    if not f:
+        f = Farmer(name=body.name.strip()); db.add(f); db.flush()
+    u.farmer_id = f.id
     db.add(u); db.commit(); db.refresh(u); out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
 
 @app.post("/api/auth/login")
@@ -344,9 +378,13 @@ class RescheduleIn(BaseModel):
     reason: str = "Rain delay"
 class OperatorIn(BaseModel):
     name: str; phone: str = ""; hourly_wage: float = 150
-    email: str; password: str  # manager-created login ID + password handed to the operator
+    email: str; password: str  # admin-created login ID + password handed to the operator
 class OperatorAccountIn(BaseModel):
     email: str; password: str
+class ManagerIn(BaseModel):
+    name: str; email: str; password: str  # admin-created manager login
+class ManagerAccountIn(BaseModel):
+    name: str = ""; email: str; password: str
 class SalaryIn(BaseModel):
     amount: float; note: str = ""
 
@@ -401,8 +439,8 @@ def operators():
     out = [operator_summary(db, x) for x in rows]; db.close(); return out
 
 @app.post("/api/operators")
-def create_operator(body: OperatorIn):
-    """Manager manually creates an operator record AND the login ID/password the operator uses."""
+def create_operator(body: OperatorIn, owner: User = Depends(require_owner)):
+    """Admin creates an operator record AND the login ID/password the operator uses."""
     name = body.name.strip(); email = body.email.strip().lower()
     if not name: raise HTTPException(400, "Operator name is required")
     validate_operator_login(email, body.password)
@@ -419,8 +457,8 @@ def create_operator(body: OperatorIn):
     db.close(); return out
 
 @app.post("/api/operators/{oid}/account")
-def set_operator_account(oid: int, body: OperatorAccountIn):
-    """Manager creates or resets an operator's login ID/password."""
+def set_operator_account(oid: int, body: OperatorAccountIn, owner: User = Depends(require_owner)):
+    """Admin creates or resets an operator's login ID/password."""
     email = body.email.strip().lower(); validate_operator_login(email, body.password)
     db = Session(); op = db.get(Operator, oid)
     if not op: db.close(); raise HTTPException(404, "operator not found")
@@ -437,6 +475,45 @@ def set_operator_account(oid: int, body: OperatorAccountIn):
     db.add(OperatorLog(operator_id=op.id, kind="account", detail=detail))
     db.commit(); out = operator_summary(db, op)
     out["message"] = f"Login saved for {op.name} — ID {email}. Share the password with them."
+    db.close(); return out
+
+@app.get("/api/admin/accounts")
+def admin_accounts(owner: User = Depends(require_owner)):
+    """Admin panel: the admin login plus every manager and operator account."""
+    db = Session()
+    managers = [public_user(u) for u in db.query(User).filter(User.role == "manager").order_by(User.id.asc()).all()]
+    ops = [operator_summary(db, o) for o in db.query(Operator).order_by(Operator.id.asc()).all()]
+    out = {"admin": public_user(owner), "managers": managers, "operators": ops}
+    db.close(); return out
+
+@app.post("/api/admin/managers")
+def create_manager(body: ManagerIn, owner: User = Depends(require_owner)):
+    """Admin creates a manager login ID + password."""
+    name = body.name.strip(); email = body.email.strip().lower()
+    if not name: raise HTTPException(400, "Manager name is required")
+    validate_operator_login(email, body.password)
+    db = Session()
+    if db.query(User).filter(User.email == email).first():
+        db.close(); raise HTTPException(409, "That login ID is already in use — pick another email")
+    u = User(name=name, email=email, password_hash=hash_pw(body.password), role="manager")
+    db.add(u); db.commit(); db.refresh(u)
+    out = {"manager": public_user(u), "message": f"Manager login created for {name} — ID {email}. Share the password with them."}
+    db.close(); return out
+
+@app.post("/api/admin/managers/{uid}/account")
+def set_manager_account(uid: int, body: ManagerAccountIn, owner: User = Depends(require_owner)):
+    """Admin updates/resets a manager's login ID + password."""
+    email = body.email.strip().lower(); validate_operator_login(email, body.password)
+    db = Session(); u = db.get(User, uid)
+    if not u or u.role != "manager":
+        db.close(); raise HTTPException(404, "manager not found")
+    clash = db.query(User).filter(User.email == email).first()
+    if clash and clash.id != u.id:
+        db.close(); raise HTTPException(409, "That login ID is already in use — pick another email")
+    if body.name.strip(): u.name = body.name.strip()
+    u.email, u.password_hash = email, hash_pw(body.password)
+    db.commit(); db.refresh(u)
+    out = {"manager": public_user(u), "message": f"Manager login updated for {u.name} — ID {email}."}
     db.close(); return out
 
 @app.post("/api/operators/{oid}/salary")
@@ -760,6 +837,66 @@ def dashboard(period: str = "season"):
                             f"dues ₹{out['total_dues']:,.0f} across {len(dues_by_village)} villages, "
                             f"{out['pending_bookings']} bookings pending.")
     db.close(); return out
+
+@app.get("/api/owner/profit")
+def owner_profit(owner: User = Depends(require_owner)):
+    """Owner dashboard: profit per month for the last 12 months.
+
+    income   = job bills created that month (Job.amount)
+    collected= cash/UPI/mandi payments received that month (Payment.amount)
+    diesel   = estimated diesel cost that month (litres x ₹95, same estimate as /api/dashboard)
+    op_pay   = operator pay earned that month (job hours x hourly wage)
+    salary_paid = salary payments actually logged that month (OperatorLog kind=salary)
+    profit   = income - diesel - op_pay  (accrued basis; collected is shown for cash view)
+    """
+    db = Session()
+    today = date.today()
+    months = []
+    y, m = today.year, today.month
+    for _ in range(12):
+        months.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0: m, y = 12, y - 1
+    months.reverse()
+    bucket = {k: {"month": k, "income": 0.0, "collected": 0.0, "diesel_cost": 0.0,
+                  "operator_pay": 0.0, "salary_paid": 0.0, "jobs": 0} for k in months}
+
+    def key(dt):
+        if not dt: return None
+        k = dt.strftime("%Y-%m")
+        return k if k in bucket else None
+
+    for j in db.query(Job).all():
+        k = key(j.created_at)
+        if not k: continue
+        bucket[k]["income"] += j.amount or 0
+        bucket[k]["jobs"] += 1
+        b = db.get(Booking, j.booking_id)
+        if b and b.operator_id:
+            o = db.get(Operator, b.operator_id)
+            bucket[k]["operator_pay"] += (j.hours or 0) * (o.hourly_wage if o else 150)
+    for x in db.query(DieselLog).all():
+        k = key(x.at)
+        if k: bucket[k]["diesel_cost"] += (x.litres or 0) * 95
+    for p in db.query(Payment).all():
+        k = key(p.at)
+        if k: bucket[k]["collected"] += p.amount or 0
+    for l in db.query(OperatorLog).filter(OperatorLog.kind == "salary").all():
+        k = key(l.at)
+        if k: bucket[k]["salary_paid"] += l.amount or 0
+
+    out = []
+    for k in months:
+        r = bucket[k]
+        r["income"] = round(r["income"], 2); r["collected"] = round(r["collected"], 2)
+        r["diesel_cost"] = round(r["diesel_cost"], 2); r["operator_pay"] = round(r["operator_pay"], 2)
+        r["salary_paid"] = round(r["salary_paid"], 2)
+        r["profit"] = round(r["income"] - r["diesel_cost"] - r["operator_pay"], 2)
+        del r["jobs"]
+        out.append(r)
+    db.close()
+    return {"months": out,
+            "totals": {f: round(sum(r[f] for r in out), 2) for f in ("income", "collected", "diesel_cost", "operator_pay", "salary_paid", "profit")}}
 
 MACHINE_CSV_COLUMNS = ["machine", "type", "status", "income", "engine_hours", "utilisation_jobs",
                        "diesel_litres", "running_cost_est", "net", "service_due"]

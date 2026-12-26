@@ -7,21 +7,18 @@
   let {
     lang = 'en',
     onSubmit,
-    onDemo,
   }: {
     lang?: Lang;
     onSubmit: (mode: 'login' | 'register', form: AuthForm, remember: boolean) => Promise<void>;
-    /** Logs in with a seeded demo account for the chosen role (owner/manager/operator/farmer). */
-    onDemo: (role?: string) => Promise<void>;
   } = $props();
 
   const copy = {
     en: {
       tagline: 'From the first call to the last payment after harvest.',
       bullets: ['Book machines across 40 villages near Indore', 'Fair queue — no double bookings', 'Bills, khata & payments in one place'],
-      welcome: 'Welcome back', create: 'Create your account',
+      welcome: 'Welcome back', create: 'Create your farmer account',
       welcomeSub: 'Login to manage bookings, jobs, billing and more.',
-      createSub: 'Choose how you use Dharti, then add your details.',
+      createSub: 'Only farmers can sign up. Admin, manager and operator logins are created by the Dharti admin.',
       name: 'Full name', namePh: 'e.g. Ramesh Patel',
       email: 'Email', emailPh: 'you@dharti.in',
       password: 'Password', show: 'Show', hide: 'Hide',
@@ -29,25 +26,20 @@
       forgot: 'Forgot password?', forgotNote: 'No password reset yet — please contact the Dharti office and we will help you sign in.',
       roleTitle: "I'm joining as",
       roles: [
-        { id: 'owner', icon: '👑', label: 'Owner', desc: 'Revenue, profits & reports' },
-        { id: 'manager', icon: '🗂️', label: 'Manager', desc: 'Bookings, fleet, operator logins & maintenance' },
         { id: 'farmer', icon: '👨‍🌾', label: 'Farmer', desc: 'Book machines, view bills' },
       ],
-      operatorNote: '🚜 Operator accounts are created by the manager — operators only log in with the ID and password given to them.',
+      operatorNote: '🚜 Admin, manager and operator accounts cannot sign up here — the Dharti admin creates their login ID and password. Log in with the credentials you were given.',
       login: 'Login →', register: 'Sign up →', signingIn: 'Signing in…', creating: 'Creating account…',
-      demo: '▶ Login with demo owner account',
-      demoTitle: 'Try a demo role dashboard:',
-      demoNote: 'owner@dharti.in / dharti123 · manager@dharti.in / manager123 · operator@dharti.in / operator123 · farmer@dharti.in / farmer123',
       noAccount: "New to Dharti?", hasAccount: 'Already have an account?',
-      toRegister: 'Create an account', toLogin: 'Login',
+      toRegister: 'Farmer sign up', toLogin: 'Login',
       secure: '🔒 Your password is stored securely (hashed).',
     },
     hi: {
       tagline: 'पहली कॉल से फसल के बाद अंतिम भुगतान तक।',
       bullets: ['इंदौर के निकट 40 गाँवों में मशीन बुकिंग', 'सभी के लिए उचित कतार — डबल बुकिंग नहीं', 'बिल, खाता और भुगतान एक ही जगह'],
-      welcome: 'स्वागत है', create: 'अपना खाता बनाएँ',
+      welcome: 'स्वागत है', create: 'अपना किसान खाता बनाएँ',
       welcomeSub: 'बुकिंग, काम, बिलिंग और अन्य प्रबंधन के लिए लॉग इन करें।',
-      createSub: 'चुनें कि आप धर्ति का उपयोग कैसे करेंगे, फिर विवरण भरें।',
+      createSub: 'केवल किसान ही साइन अप कर सकते हैं। एडमिन, मैनेजर और ऑपरेटर लॉगिन धर्ति एडमिन बनाते हैं।',
       name: 'पूरा नाम', namePh: 'जैसे रमेश पटेल',
       email: 'ईमेल', emailPh: 'you@dharti.in',
       password: 'पासवर्ड', show: 'दिखाएँ', hide: 'छिपाएँ',
@@ -55,27 +47,16 @@
       forgot: 'पासवर्ड भूल गए?', forgotNote: 'अभी पासवर्ड रीसेट उपलब्ध नहीं है — कृपया धर्ति कार्यालय से संपर्क करें, हम मदद करेंगे।',
       roleTitle: 'मैं शामिल हो रहा हूँ',
       roles: [
-        { id: 'owner', icon: '👑', label: 'मालिक', desc: 'आय, लाभ और रिपोर्ट' },
-        { id: 'manager', icon: '🗂️', label: 'मैनेजर', desc: 'बुकिंग, मशीनरी, ऑपरेटर लॉगिन और रखरखाव' },
         { id: 'farmer', icon: '👨‍🌾', label: 'किसान', desc: 'मशीन बुक करें, बिल देखें' },
       ],
-      operatorNote: '🚜 ऑपरेटर खाते मैनेजर बनाते हैं — ऑपरेटर केवल दिए गए आईडी और पासवर्ड से लॉग इन करते हैं।',
+      operatorNote: '🚜 एडमिन, मैनेजर और ऑपरेटर खाते यहाँ साइन अप नहीं कर सकते — उनका लॉगिन आईडी और पासवर्ड धर्ति एडमिन बनाता है। दिए गए विवरण से लॉग इन करें।',
       login: 'लॉग इन →', register: 'साइन अप →', signingIn: 'लॉग इन हो रहा है…', creating: 'खाता बनाया जा रहा है…',
-      demo: '▶ डेमो मालिक खाते से लॉग इन करें',
-      demoTitle: 'डेमो भूमिका डैशबोर्ड आज़माएँ:',
-      demoNote: 'owner@dharti.in / dharti123 · manager@dharti.in / manager123 · operator@dharti.in / operator123 · farmer@dharti.in / farmer123',
       noAccount: 'धर्ति में नए हैं?', hasAccount: 'पहले से खाता है?',
-      toRegister: 'खाता बनाएँ', toLogin: 'लॉग इन',
+      toRegister: 'किसान साइन अप', toLogin: 'लॉग इन',
       secure: '🔒 आपका पासवर्ड सुरक्षित रूप से (हैश करके) रखा जाता है।',
     },
   };
   let t = $derived(copy[lang]);
-  const demoAccounts = [
-    { role: 'owner', icon: '👑', en: 'Owner', hi: 'मालिक' },
-    { role: 'manager', icon: '🗂️', en: 'Manager', hi: 'मैनेजर' },
-    { role: 'operator', icon: '🚜', en: 'Operator', hi: 'ऑपरेटर' },
-    { role: 'farmer', icon: '👨‍🌾', en: 'Farmer', hi: 'किसान' },
-  ];
 
   let mode = $state<'login' | 'register'>('login');
   let form = $state<AuthForm>({ name: '', email: '', password: '', role: 'farmer' });
@@ -88,14 +69,8 @@
   async function submit(e: Event) {
     e.preventDefault();
     err = ''; busy = true;
-    try { await onSubmit(mode, { ...form }, remember); }
+    try { await onSubmit(mode, { ...form, role: 'farmer' }, remember); }
     catch (ex: any) { err = ex.message || 'Something went wrong. Please try again.'; }
-    finally { busy = false; }
-  }
-  async function demo(role = 'owner') {
-    err = ''; busy = true;
-    try { await onDemo(role); }
-    catch (ex: any) { err = ex.message || 'Demo login failed. Is the backend running?'; }
     finally { busy = false; }
   }
 </script>
@@ -173,16 +148,6 @@
         </button>
       </form>
 
-      <div class="demo-box">
-        <p class="demo-title">{t.demoTitle}</p>
-        <div class="demo-grid">
-          {#each demoAccounts as d}
-            <button class="btn ghost demo-btn" onclick={() => demo(d.role)} disabled={busy}><span aria-hidden="true">{d.icon}</span> {lang === 'hi' ? d.hi : d.en}</button>
-          {/each}
-        </div>
-        <p class="demo-note"><small>{t.demoNote}</small></p>
-      </div>
-
       <p class="switch-line">
         {mode === 'login' ? t.noAccount : t.hasAccount}
         <button type="button" class="link-btn" onclick={() => { mode = mode === 'login' ? 'register' : 'login'; err = ''; }}>
@@ -228,12 +193,7 @@
   .link-btn:hover { text-decoration: underline; color: var(--forest, #173D2B); }
   .forgot-note, .hint { font-size: .85rem; color: var(--muted, #858E87); background: var(--soft, #F2F4F1); border-radius: 10px; padding: .55rem .7rem; margin: .45rem 0 0; }
   .submit { width: 100%; margin-top: 1rem; }
-  .submit:disabled, .demo-btn:disabled { opacity: .6; cursor: wait; }
-  .demo-box { margin-top: .9rem; border-top: 1px solid var(--border, #E5EAE4); padding-top: .85rem; }
-  .demo-title { text-align: center; font-size: .82rem; font-weight: 600; color: var(--muted, #858E87); margin: 0 0 .5rem; }
-  .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-  .demo-btn { width: 100%; gap: .35rem; }
-  .demo-note { text-align: center; color: var(--muted, #858E87); margin: .5rem 0 0; overflow-wrap: anywhere; }
+  .submit:disabled { opacity: .6; cursor: wait; }
   .switch-line { text-align: center; margin: 1.1rem 0 0; color: var(--muted, #858E87); }
   @media (max-width: 860px) {
     .login-layout { grid-template-columns: 1fr; }

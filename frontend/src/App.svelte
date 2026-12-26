@@ -15,22 +15,22 @@
 
   let lang = $state<Lang>('en');
   const copy = {
-    en: { eyebrow: 'Dharti Agri Rentals · Indore', heroTitle: 'From the first call to the last payment after harvest.', heroSub: 'The digital backbone for a farm machinery rental business that has outgrown phone calls and a khata — serving ~1,200 small farmers across 40 villages near Indore.', getStarted: 'Get started →', demo: '▶ Try demo account', featuresTitle: '🕒 A year at Dharti — solved', ratesTitle: '💰 Rental rates', book: 'Book now →', galleryTitle: '🚜 Machinery & crops at Dharti', gallerySub: 'Our fleet works your seasons — soybean in monsoon, wheat in winter, grain weighed and bagged at harvest.', gallery: [['/images/gallery-wheat.svg', 'Wheat crop', 'Golden wheat ready for the combine harvester.'], ['/images/gallery-rice-sacks.svg', 'Rice in sack bags', 'Harvested paddy, weighed and bagged for the mandi.'], ['/images/gallery-soybean.svg', 'Soybean crop', 'Monsoon soybean, drilled and tended by our fleet.'], ['/images/tractor-rotavator.svg', 'Tractors & machinery', 'Tractors, seed drills, harvesters, reapers and tools on rent.']],
+    en: { eyebrow: 'Dharti Agri Rentals · Indore', heroTitle: 'From the first call to the last payment after harvest.', heroSub: 'The digital backbone for a farm machinery rental business that has outgrown phone calls and a khata — serving ~1,200 small farmers across 40 villages near Indore.', getStarted: 'Get started →', featuresTitle: '🕒 A year at Dharti — solved', ratesTitle: '💰 Rental rates', book: 'Book now →', galleryTitle: '🚜 Machinery & crops at Dharti', gallerySub: 'Our fleet works your seasons — soybean in monsoon, wheat in winter, grain weighed and bagged at harvest.', gallery: [['/images/gallery-wheat.svg', 'Wheat crop', 'Golden wheat ready for the combine harvester.'], ['/images/gallery-rice-sacks.svg', 'Rice in sack bags', 'Harvested paddy, weighed and bagged for the mandi.'], ['/images/gallery-soybean.svg', 'Soybean crop', 'Monsoon soybean, drilled and tended by our fleet.'], ['/images/tractor-rotavator.svg', 'Tractors & machinery', 'Tractors, seed drills, harvesters, reapers and tools on rent.']],
       problemsTitle: '⚠ How things run today', problems: [['📞 Bookings get forgotten', 'Calls, missed calls and WhatsApp voice notes — written nowhere, lost by evening.'], ['📖 Diary-only schedule', 'Machine availability lives in a diary only the manager can read.'], ['📐 Paper area & hours', 'Bigha or acres noted on paper — argued over at payment time.'], ['📕 Khata dues', 'Credit in a khata book, chased only after the crop is sold.'], ['📉 No machine-wise picture', 'No clear view of revenue per machine, anywhere — money lost, farmers kept waiting.']],
       journeyTitle: '🧭 From first call to last payment after harvest', steps: [['Request reaches us', 'A call, missed call or WhatsApp voice note becomes a booking — no request lost. Farmer, village, field, crop and date captured once.'], ['Field saved once, in acres', 'Bigha converted once (it varies by district) and saved — a returning farmer never repeats it. Confirmation in simple Hindi on the farmer’s phone.'], ['Fair, conflict-free queue', 'First-come-first-served and visible to everyone. Assignment checks machine & operator overlap, including drive time between villages — one machine is never promised twice. Agreed group rates honoured.'], ['Job recorded on the phone', 'The operator logs start/end hour-meter, acres covered, a field photo and diesel against machine & job; stuck hours in wet black soil are excluded. The farmer confirms on screen — and the bill follows the record.'], ['One clear bill, paid your way', 'One itemised bill per farmer (no GST on machine hire) with reminders until paid — cash, UPI, or after the crop is sold at the mandi. The owner sees income, running cost, utilisation, dues by village, operator pay and the 40% harvester subsidy.']],
       rolesTitle: '👥 One platform, four journeys', roles: [['👑', 'Owner', 'Revenue & running cost per machine, utilisation, farmer dues, operator pay and subsidy tracking — today, this week, this season.'], ['🗂️', 'Manager', 'Farmer & field records, booking inbox, fair queue, machine/operator availability, tool store, spares and engine-hour servicing.'], ['🚜', 'Operator', 'Assignments on the phone: hour-meter readings, acres, diesel, field photo and farmer confirmation — straight from the field.'], ['👨‍🌾', 'Farmer', 'Simple bilingual booking, fields saved once, booking status, clear bills and payment history — in Hindi or English.']],
       introTitle: '🌾 Meet Dharti Agri Rentals', introText: 'Dharti hires out farm machines to small farmers who grow soybean in the monsoon and wheat in winter. Most farm a few acres and cannot afford a tractor — so they hire one. One platform now carries every booking, machine, job, bill and payment.',
       whyTitle: '💚 Why choose Dharti', why: [['🌱 Made for small farms', 'Built for farmers with a few acres across 40 villages near Indore — soybean in monsoon, wheat in winter.'], ['📞 No request lost', 'Calls, missed calls and WhatsApp voice notes all become bookings, confirmed in simple Hindi.'], ['⚖️ Fair for every farmer', 'One visible queue, first-come-first-served — no jumping, and one machine never promised twice.'], ['🧾 Arguments removed', 'Fields saved once in acres, hours and acres on record, a photo and farmer confirmation — then one clear bill, with no GST on machine hire.']],
-      ctaTitle: 'Ready when the rains are?', ctaText: 'Book a machine, check the queue, or open your dashboard — start with the demo account, no sign-up needed.', ctaBtn: 'Get started →',
-      contactTitle: '📞 Contact Dharti Agri Rentals', contactSub: 'Questions about a booking, a machine or a bill? Reach the Dharti team — or start instantly with the demo account.', contacts: [['📍', 'Office', 'Indore, Madhya Pradesh'], ['📩', 'Email', 'owner@dharti.in'], ['🚜', 'Service area', '~1,200 farmers across 40 villages near Indore']] },
-    hi: { eyebrow: 'धर्ति एग्री रेंटल्स · इंदौर', heroTitle: 'पहली कॉल से फसल के बाद अंतिम भुगतान तक।', heroSub: 'फोन कॉल और खाता से आगे बढ़े कृषि मशीनरी किराया व्यवसाय की डिजिटल रीढ़ — इंदौर के निकट 40 गाँवों के ~1,200 छोटे किसानों की सेवा।', getStarted: 'शुरू करें →', demo: '▶ डेमो खाता आज़माएँ', featuresTitle: '🕒 धर्ति में एक वर्ष — समाधान', ratesTitle: '💰 किराया दरें', book: 'अभी बुक करें →', galleryTitle: '🚜 धर्ति में मशीनरी और फसलें', gallerySub: 'हमारी मशीनरी आपके मौसमों में काम करती है — मानसून में सोयाबीन, सर्दियों में गेहूँ, कटाई पर तौलकर बोरी में अनाज।', gallery: [['/images/gallery-wheat.svg', 'गेहूँ की फसल', 'कम्बाइन हार्वेस्टर के लिए तैयार सुनहरा गेहूँ।'], ['/images/gallery-rice-sacks.svg', 'बोरियों में चावल', 'कटी धान, तौलकर मंडी के लिए बोरी में पैक।'], ['/images/gallery-soybean.svg', 'सोयाबीन फसल', 'हमारी मशीनरी से बुवाई और देखभाल वाली मानसूनी सोयाबीन।'], ['/images/tractor-rotavator.svg', 'ट्रैक्टर और मशीनरी', 'किराए पर ट्रैक्टर, सीड ड्रिल, हार्वेस्टर, रीपर और औज़ार।']],
+      ctaTitle: 'Ready when the rains are?', ctaText: 'Book a machine, check the queue, or open your dashboard.', ctaBtn: 'Get started →',
+      contactTitle: '📞 Contact Dharti Agri Rentals', contactSub: 'Questions about a booking, a machine or a bill? Reach the Dharti team.', contacts: [['📍', 'Office', 'Indore, Madhya Pradesh'], ['📩', 'Email', 'hello@dharti.in'], ['🚜', 'Service area', '~1,200 farmers across 40 villages near Indore']] },
+    hi: { eyebrow: 'धर्ति एग्री रेंटल्स · इंदौर', heroTitle: 'पहली कॉल से फसल के बाद अंतिम भुगतान तक।', heroSub: 'फोन कॉल और खाता से आगे बढ़े कृषि मशीनरी किराया व्यवसाय की डिजिटल रीढ़ — इंदौर के निकट 40 गाँवों के ~1,200 छोटे किसानों की सेवा।', getStarted: 'शुरू करें →', featuresTitle: '🕒 धर्ति में एक वर्ष — समाधान', ratesTitle: '💰 किराया दरें', book: 'अभी बुक करें →', galleryTitle: '🚜 धर्ति में मशीनरी और फसलें', gallerySub: 'हमारी मशीनरी आपके मौसमों में काम करती है — मानसून में सोयाबीन, सर्दियों में गेहूँ, कटाई पर तौलकर बोरी में अनाज।', gallery: [['/images/gallery-wheat.svg', 'गेहूँ की फसल', 'कम्बाइन हार्वेस्टर के लिए तैयार सुनहरा गेहूँ।'], ['/images/gallery-rice-sacks.svg', 'बोरियों में चावल', 'कटी धान, तौलकर मंडी के लिए बोरी में पैक।'], ['/images/gallery-soybean.svg', 'सोयाबीन फसल', 'हमारी मशीनरी से बुवाई और देखभाल वाली मानसूनी सोयाबीन।'], ['/images/tractor-rotavator.svg', 'ट्रैक्टर और मशीनरी', 'किराए पर ट्रैक्टर, सीड ड्रिल, हार्वेस्टर, रीपर और औज़ार।']],
       problemsTitle: '⚠ आज हालात कैसे हैं', problems: [['📞 बुकिंग भूल जाती है', 'कॉल, मिस्ड कॉल और व्हाट्सऐप वॉइस नोट — कहीं लिखे नहीं, शाम तक गुम।'], ['📖 डायरी में शेड्यूल', 'मशीन की उपलब्धता सिर्फ़ मैनेजर की डायरी में होती है।'], ['📐 काग़ज़ पर क्षेत्र और घंटे', 'बीघा या एकड़ काग़ज़ पर लिखा — भुगतान समय विवाद।'], ['📕 खाता उधारी', 'खाता किताब में उधारी, वसूली सिर्फ़ फ़सल बिकने के बाद।'], ['📉 मशीनवार तस्वीर नहीं', 'कहीं भी मशीनवार आय की स्पष्ट जानकारी नहीं — नुक़सान, और किसानों का इंतज़ार।']],
       journeyTitle: '🧭 पहली कॉल से फ़सल के बाद अंतिम भुगतान तक', steps: [['अनुरोध हम तक पहुँचता है', 'कॉल, मिस्ड कॉल या व्हाट्सऐप वॉइस नोट बुकिंग बनता है — कोई अनुरोध नहीं खोता। किसान, गाँव, खेत, फ़सल और तारीख़ एक बार दर्ज।'], ['खेत एक बार, एकड़ में दर्ज', 'बीघा एक बार बदला जाता है (ज़िले अनुसार बदलता है) और सेव होता है — लौटने वाला किसान दोबारा नहीं बताता। किसान के फ़ोन पर सरल हिंदी में पुष्टि।'], ['उचित, बिना टकराव वाली कतार', 'पहले आओ-पहले पाओ, सबके लिए दृश्य। असाइनमेंट मशीन और ऑपरेटर के टकराव की जाँच करता है, गाँवों के बीच ड्राइव समय सहित — एक मशीन कभी दो किसानों को नहीं। समूह दरें लागू।'], ['काम फ़ोन पर दर्ज', 'ऑपरेटर आवर-मीटर की शुरुआत/अंत, कवर किया क्षेत्र, खेत की तस्वीर और मशीन व काम के अनुसार डीज़ल दर्ज करता है; फँसे घंटे (गीली काली मिट्टी) बिल में नहीं। किसान स्क्रीन पर पुष्टि करता है — बिल उसी रिकॉर्ड से बनता है।'], ['एक स्पष्ट बिल, आपकी तरह भुगतान', 'प्रति किसान एक विस्तृत बिल (मशीन किराए पर कोई GST नहीं), भुगतान तक रिमाइंडर — नकद, UPI, या मंडी में फ़सल बिकने के बाद। मालिक देखता है आय, लागत, उपयोग, गाँववार बकाया, ऑपरेटर वेतन और 40% हार्वेस्टर सब्सिडी।']],
       rolesTitle: '👥 एक प्लेटफ़ॉर्म, चार अनुभव', roles: [['👑', 'मालिक', 'प्रति मशीन आय और लागत, उपयोग, किसान बकाया, ऑपरेटर वेतन और सब्सिडी ट्रैकिंग — आज, इस सप्ताह, इस सीज़न।'], ['🗂️', 'मैनेजर', 'किसान और खेत रिकॉर्ड, बुकिंग इनबॉक्स, उचित कतार, मशीन/ऑपरेटर उपलब्धता, औज़ार स्टोर, स्पेयर और इंजन-घंटे सर्विसिंग।'], ['🚜', 'ऑपरेटर', 'फ़ोन पर असाइनमेंट: आवर-मीटर रीडिंग, एकड़, डीज़ल, खेत की तस्वीर और किसान पुष्टि — सीधे खेत से।'], ['👨‍🌾', 'किसान', 'सरल द्विभाषी बुकिंग, एक बार सेव खेत, बुकिंग स्थिति, स्पष्ट बिल और भुगतान इतिहास — हिंदी या अंग्रेज़ी में।']],
       introTitle: '🌾 धर्ति एग्री रेंटल्स से मिलें', introText: 'धर्ति इंदौर के निकट छोटे किसानों को कृषि मशीनें किराए पर देती है — मानसून में सोयाबीन, सर्दियों में गेहूँ। अधिकांश के पास कुछ एकड़ ही ज़मीन है और ट्रैक्टर ख़रीदना संभव नहीं — इसलिए वे किराए पर लेते हैं। अब एक ही प्लेटफ़ॉर्म पर हर बुकिंग, मशीन, काम, बिल और भुगतान।',
       whyTitle: '💚 धर्ति क्यों चुनें', why: [['🌱 छोटे खेतों के लिए बना', 'इंदौर के निकट 40 गाँवों के कुछ एकड़ वाले किसानों के लिए — मानसून में सोयाबीन, सर्दियों में गेहूँ।'], ['📞 कोई अनुरोध नहीं खोता', 'कॉल, मिस्ड कॉल और व्हाट्सऐप वॉइस नोट सभी बुकिंग बनते हैं, सरल हिंदी में पुष्टि के साथ।'], ['⚖️ हर किसान के लिए उचित', 'एक दृश्य कतार, पहले आओ-पहले पाओ — कोई कतार नहीं छलांगता, और एक मशीन कभी दो किसानों को वादा नहीं।'], ['🧾 विवाद समाप्त', 'खेत एक बार एकड़ में सेव, रिकॉर्ड में घंटे और एकड़, तस्वीर और किसान पुष्टि — फिर एक स्पष्ट बिल, मशीन किराए पर कोई GST नहीं।']],
-      ctaTitle: 'बारिश के लिए तैयार हैं?', ctaText: 'मशीन बुक करें, कतार देखें, या अपना डैशबोर्ड खोलें — डेमो खाते से शुरू करें, साइन-अप ज़रूरी नहीं।', ctaBtn: 'शुरू करें →',
-      contactTitle: '📞 धर्ति एग्री रेंटल्स से संपर्क करें', contactSub: 'बुकिंग, मशीन या बिल के बारे में प्रश्न? धर्ति टीम से संपर्क करें — या डेमो खाते से तुरंत शुरू करें।', contacts: [['📍', 'कार्यालय', 'इंदौर, मध्य प्रदेश'], ['📩', 'ईमेल', 'owner@dharti.in'], ['🚜', 'सेवा क्षेत्र', 'इंदौर के निकट 40 गाँवों के ~1,200 किसान']] },
+      ctaTitle: 'बारिश के लिए तैयार हैं?', ctaText: 'मशीन बुक करें, कतार देखें, या अपना डैशबोर्ड खोलें।', ctaBtn: 'शुरू करें →',
+      contactTitle: '📞 धर्ति एग्री रेंटल्स से संपर्क करें', contactSub: 'बुकिंग, मशीन या बिल के बारे में प्रश्न? धर्ति टीम से संपर्क करें।', contacts: [['📍', 'कार्यालय', 'इंदौर, मध्य प्रदेश'], ['📩', 'ईमेल', 'hello@dharti.in'], ['🚜', 'सेवा क्षेत्र', 'इंदौर के निकट 40 गाँवों के ~1,200 किसान']] },
   };
   let t = $derived(copy[lang]);
 
@@ -71,31 +71,25 @@
 
   // ---- role-based navigation: each role gets its own dashboard home ----
   const allLinks = [
-    { href: '#dashboard', icon: '📊', label: 'Owner dashboard', roles: ['owner'] },
-    { href: '#manager', icon: '🗂️', label: 'Manager desk', roles: ['owner', 'manager', 'staff'] },
+    { href: '#dashboard', icon: '👑', label: 'Owner dashboard', roles: ['owner'] },
+    { href: '#manager', icon: '🗂️', label: 'Manager desk', roles: ['manager', 'staff'] },
     { href: '#operator', icon: '🚜', label: 'My jobs & field log', roles: ['operator'] },
     { href: '#farmer', icon: '👨‍🌾', label: 'My farm & bills', roles: ['farmer'] },
-    { href: '#bookings', icon: '📞', label: 'Booking inbox & queue', roles: ['owner', 'manager', 'staff'] },
-    { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel', roles: ['owner', 'manager', 'staff'] },
-    { href: '#tools', icon: '🔧', label: 'Small tools', roles: ['owner', 'manager', 'staff'] },
-    { href: '#maintenance', icon: '🛠', label: 'Maintenance', roles: ['owner', 'manager', 'staff'] },
-    { href: '#billing', icon: '🧾', label: 'Khata & billing', roles: ['owner', 'manager', 'staff'] },
-    { href: '#farmers', icon: '👨‍🌾', label: 'Farmers & fields', roles: ['owner', 'manager', 'staff'] },
+    { href: '#bookings', icon: '📞', label: 'Booking inbox & queue', roles: ['manager', 'staff'] },
+    { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel', roles: ['manager', 'staff'] },
+    { href: '#tools', icon: '🔧', label: 'Small tools', roles: ['manager', 'staff'] },
+    { href: '#maintenance', icon: '🛠', label: 'Maintenance', roles: ['manager', 'staff'] },
+    { href: '#billing', icon: '🧾', label: 'Khata & billing', roles: ['manager', 'staff'] },
+    { href: '#farmers', icon: '👨‍🌾', label: 'Farmers & fields', roles: ['manager', 'staff'] },
   ];
   const defaultTab = (role: string) => role === 'owner' ? 'dashboard' : ['manager', 'staff'].includes(role) ? 'manager' : role === 'operator' ? 'operator' : role === 'farmer' ? 'farmer' : 'dashboard';
   const roleLinks = $derived(allLinks.filter((l) => l.roles.includes(user?.role ?? '')));
   const roleTaglines: Record<string, string> = {
-    owner: 'Owner view — income, per-machine profit, dues, operator pay and subsidy.',
+    owner: 'Owner dashboard — profit per month, manager & operator logins, fleet utilisation, khata dues and subsidy.',
     manager: 'Manager desk — incoming requests, live fleet & manpower, rain delays and small tools.',
     operator: 'Operator view — your assigned jobs, hour-meter, acres, photo, diesel and farmer confirmation.',
     farmer: 'Farmer view — book a machine, track your booking, save fields once and see your bills.',
     staff: 'Manager desk — bookings, fleet & manpower, maintenance and billing.',
-  };
-  const demoAccounts: Record<string, { email: string; password: string }> = {
-    owner: { email: 'owner@dharti.in', password: 'dharti123' },
-    manager: { email: 'manager@dharti.in', password: 'manager123' },
-    operator: { email: 'operator@dharti.in', password: 'operator123' },
-    farmer: { email: 'farmer@dharti.in', password: 'farmer123' },
   };
   async function init() {
     if (localStorage.getItem('dharti_token') ?? sessionStorage.getItem('dharti_token')) {
@@ -110,7 +104,7 @@
   async function authLogin(mode: 'login' | 'register', form: AuthForm, remember = true) {
     err = ''; ok = '';
     const path = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    const body = mode === 'register' ? form : { email: form.email, password: form.password };
+    const body = mode === 'register' ? { ...form, role: 'farmer' } : { email: form.email, password: form.password };
     const r = await api.post(path, body);
     localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token');
     (remember ? localStorage : sessionStorage).setItem('dharti_token', r.token);
@@ -119,11 +113,6 @@
     await loadAll();
     tab = defaultTab(user.role);
   }
-  async function demoAuth(role = 'owner') {
-    const cred = demoAccounts[role] ?? demoAccounts.owner;
-    await authLogin('login', { name: '', email: cred.email, password: cred.password, role });
-  }
-  async function demoLogin(role = 'owner') { try { await demoAuth(role); } catch (ex: any) { err = ex.message; } }
   function logout() { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); user = null; tab = 'dashboard'; view = 'home'; ok = ''; err = ''; }
 
   // ---- forms (all $state) ----
@@ -152,9 +141,9 @@
   <!-- ================= LANDING + AUTH ================= -->
   {#if view === 'login'}
     <Navbar links={[]} ctaLabel={lang === 'hi' ? '← मुख्य पृष्ठ' : '← Back to home'} onCta={() => (view = 'home')} {lang} onLangChange={(l) => (lang = l)} />
-    <LoginPage {lang} onSubmit={authLogin} onDemo={demoAuth} />
+    <LoginPage {lang} onSubmit={authLogin} />
   {:else}
-  <Navbar onDemo={demoLogin} onCta={() => (view = 'login')} {lang} onLangChange={(l) => (lang = l)} />
+  <Navbar onCta={() => (view = 'login')} {lang} onLangChange={(l) => (lang = l)} />
   <section id="top" class="hero">
     <img class="hero-img" src="/images/hero-tractor.jpg" alt="Tractor working in a golden wheat field in India" fetchpriority="high" />
     <div class="hero-overlay"></div>
@@ -163,8 +152,7 @@
       <p class="eyebrow">{t.eyebrow}</p>
       <h1>{t.heroTitle}</h1>
       <p class="hero-sub">{t.heroSub}</p>
-      <p class="hero-actions"><button class="btn" onclick={() => (view = 'login')}>{t.getStarted}</button> <button class="btn secondary" onclick={() => demoLogin('owner')}>{t.demo}</button></p>
-      <p class="demo-note"><small>Demo logins for Owner, Manager, Operator & Farmer are on the Login page.</small></p>
+      <p class="hero-actions"><button class="btn" onclick={() => (view = 'login')}>{t.getStarted}</button></p>
     </div>
   </section>
   <div class="landing-field-bg">
@@ -231,7 +219,7 @@
         <div class="contact-head">
           <h2>{t.contactTitle}</h2>
           <p class="contact-sub">{t.contactSub}</p>
-          <p class="hero-actions contact-actions"><button class="btn" onclick={() => (view = 'login')}>{t.ctaBtn}</button> <button class="btn secondary" onclick={() => demoLogin('owner')}>{t.demo}</button></p>
+          <p class="hero-actions contact-actions"><button class="btn" onclick={() => (view = 'login')}>{t.ctaBtn}</button></p>
         </div>
         <ul class="contact-list">
           {#each t.contacts as [icon, label, value]}
@@ -265,8 +253,12 @@
 <main class="app-main">
   {#if err}<div class="err">{err}</div>{/if}{#if ok}<div class="ok">{ok}</div>{/if}
 
-  {#if tab === 'dashboard' && user.role === 'owner'}
-    <OwnerDashboard {dash} {period} {machines} {breakdowns} {spares} onPeriod={async (p: string) => { period = p; await loadAll(); }} />
+  {#if (tab === 'dashboard' || tab === 'admin') && user.role === 'owner'}
+    <OwnerDashboard
+      {dash} {period} {machines} {breakdowns} {spares} {operators}
+      {user} {act} refresh={loadAll}
+      onPeriod={async (p: string) => { period = p; await loadAll(); }}
+    />
   {/if}
 
   {#if tab === 'operator'}
@@ -476,7 +468,6 @@
   .hero-actions { display: flex; gap: .65rem; flex-wrap: wrap; }
   .hero .btn.secondary { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.55); backdrop-filter: blur(6px); }
   .hero .btn.secondary:hover { background: #fff; color: var(--forest); }
-  .demo-note { color: rgba(255,255,255,.72); margin: 1rem 0 0; }
   .landing-field-bg {
     background-image: linear-gradient(rgba(250,251,249,.84), rgba(250,251,249,.88)), url('/images/rice-field.jpg');
     background-size: cover;
