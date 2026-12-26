@@ -1,21 +1,39 @@
 <script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
   import { api, inr } from './api';
 
   let { bookings = [], machines = [], farmers = [], operators = [], jobs = [], dieselLogs = [], jobSessions = [], operatorLogs = [], services = {}, user, act, refresh, go }: any = $props();
 
   const DIESEL_RATE = 95; // ₹/L estimate, same assumption as the owner dashboard
 
+  // Auto-refresh so jobs assigned by the manager show up without manual reload.
+  let pollTimer: any;
+  onMount(() => {
+    refresh();
+    pollTimer = setInterval(() => { refresh(); }, 15000);
+  });
+  onDestroy(() => clearInterval(pollTimer));
+
   // The logged-in operator's own fleet profile (linked when the admin created this login ID).
-  const me = $derived(operators.find((o: any) => o.id == user?.operator_id) ?? null);
+  const me = $derived(
+    operators.find((o: any) => user?.operator_id != null && o.id == user.operator_id)
+    ?? operators.find((o: any) => o.login_email && user?.email && o.login_email.toLowerCase() === user.email.toLowerCase())
+    ?? null
+  );
   const myBookings = $derived(me ? bookings.filter((b: any) => b.operator_id == me.id) : []);
+  const hasValidDate = (iso: string) => !!iso && !Number.isNaN(new Date(iso).getTime());
   const active = $derived([...myBookings]
-    .filter((b: any) => ['scheduled', 'in_progress', 'confirmed'].includes(b.status) && b.scheduled_start)
-    .sort((a: any, b: any) => +new Date(a.scheduled_start) - +new Date(b.scheduled_start)));
+    .filter((b: any) => ['scheduled', 'in_progress', 'confirmed'].includes(b.status))
+    .sort((a: any, b: any) => {
+      const ta = hasValidDate(a.scheduled_start) ? +new Date(a.scheduled_start) : Infinity;
+      const tb = hasValidDate(b.scheduled_start) ? +new Date(b.scheduled_start) : Infinity;
+      return ta - tb;
+    }));
   const myJobBookingIds = $derived(new Set(myBookings.map((b: any) => b.id)));
   const myJobs = $derived(jobs.filter((j: any) => myJobBookingIds.has(j.booking_id)));
-  const todayJobs = $derived(active.filter((b: any) => isToday(b.scheduled_start)));
-  const overdueJobs = $derived(active.filter((b: any) => !isToday(b.scheduled_start) && new Date(b.scheduled_start) < startOfToday()));
-  const upcomingJobs = $derived(active.filter((b: any) => !isToday(b.scheduled_start) && new Date(b.scheduled_start) >= startOfToday()));
+  const todayJobs = $derived(active.filter((b: any) => !hasValidDate(b.scheduled_start) || isToday(b.scheduled_start)));
+  const overdueJobs = $derived(active.filter((b: any) => hasValidDate(b.scheduled_start) && !isToday(b.scheduled_start) && new Date(b.scheduled_start) < startOfToday()));
+  const upcomingJobs = $derived(active.filter((b: any) => hasValidDate(b.scheduled_start) && !isToday(b.scheduled_start) && new Date(b.scheduled_start) >= startOfToday()));
   const mySessions = $derived(jobSessions.filter((s: any) => s.operator_id == me?.id || myJobBookingIds.has(s.booking_id)));
   const liveSession = $derived(mySessions.find((s: any) => ['running', 'stuck', 'stopped'].includes(s.status)) ?? null);
   const sessionFor = (bid: number) => mySessions.find((s: any) => s.booking_id == bid && s.status !== 'completed');
@@ -198,7 +216,7 @@
       <h3 style="margin-top:0">Operator profile not linked yet</h3>
       <p>Your login <b>{user?.email}</b> is not linked to a fleet operator record, so there are no assigned jobs to show.</p>
       <p><small>Ask the admin to create or link your operator login from the Admin · logins page.</small></p>
-      <button class="btn ghost" onclick={() => go('operator')}>Refresh my dashboard</button>
+      <button class="btn ghost" onclick={() => refresh()}>Refresh my dashboard</button>
     </div>
   {:else}
     <div class="grid cols3">
@@ -295,7 +313,7 @@
           {@const svc = services[b.service]}
           {@const sess = sessionFor(b.id)}
           {@const mineLive = sess && liveSession?.id === sess.id}
-          <div style="border-bottom:1px solid var(--line);padding:.65rem 0;opacity={sess && !mineLive ? .55 : 1}">
+          <div style="border-bottom:1px solid var(--line);padding:.65rem 0;opacity:{sess && !mineLive ? .55 : 1}">
             <b>#{b.id} {b.farmer_name}</b>
             {#if overdueJobs.includes(b)}<span class="pill red">overdue</span>{/if}
             <span class="pill {sess?.status === 'stuck' ? 'red' : sess ? 'amber' : b.status === 'in_progress' ? 'amber' : 'grey'}">{sess ? sess.status : b.status.replace('_', ' ')}</span>
@@ -323,13 +341,19 @@
           <h4 style="margin-bottom:.3rem">Upcoming ({upcomingJobs.length})</h4>
           {#each upcomingJobs as b (b.id)}
             {@const sessU = sessionFor(b.id)}
-            <p style="margin:.3rem 0"><b>#{b.id} {b.farmer_name}</b> <small>· {fmt(b.scheduled_start)} · {services[b.service]?.label ?? b.service} · {b.field_acres || b.est_qty || 0} ac · {machineName(b.machine_id)}</small>
+            <div style="border-bottom:1px solid var(--line);padding:.55rem 0">
+              <b>#{b.id} {b.farmer_name}</b>
+              <span class="pill {sessU?.status === 'stuck' ? 'red' : sessU ? 'amber' : b.status === 'in_progress' ? 'amber' : 'grey'}">{sessU ? sessU.status : b.status.replace('_', ' ')}</span>
+              <p style="margin:.2rem 0"><small>{fmt(b.scheduled_start)} → {fmt(b.scheduled_end)} · {b.village} · {b.crop}</small></p>
+              <p style="margin:.2rem 0"><b>{services[b.service]?.label ?? b.service}</b> · {b.field_acres || b.est_qty || 0} acres · Machine: {machineName(b.machine_id)} (meter {machine(b.machine_id)?.hour_meter ?? '—'}h)</p>
               {#if !sessU}
-                <span style="display:inline-flex;gap:.3rem;align-items:center">· meter
+                <span style="display:inline-flex;gap:.3rem;align-items:center;margin-top:.25rem">Start meter
                   <input type="number" step="0.1" style="width:100px;min-height:36px" value={startMeterFor(b)} onchange={(e) => (startMeters[b.id] = Number(e.currentTarget.value))} aria-label="Start hour-meter" />
                   <button class="btn ghost" style="min-height:36px" disabled={!!liveSession} onclick={() => startMeter(b)}>▶ Start</button></span>
+              {:else if liveSession?.id === sessU.id}
+                <button class="btn ghost" style="margin-top:.25rem" onclick={scrollToLive}>🔴 {sessU.status} — open live meter ↑</button>
               {/if}
-            </p>
+            </div>
           {/each}
         {/if}
       </div>

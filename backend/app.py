@@ -588,10 +588,12 @@ def create_booking(body: BookingIn):
 def assign(bid: int, body: AssignIn):
     """One machine/operator never promised twice: overlap check incl. travel buffer -> 409."""
     db = Session(); b = db.get(Booking, bid)
-    if not b: raise HTTPException(404, "booking not found")
+    if not b: db.close(); raise HTTPException(404, "booking not found")
     m = db.get(Machine, body.machine_id); o = db.get(Operator, body.operator_id)
-    if m.status == "breakdown": raise HTTPException(409, f"{m.name} is BROKEN DOWN — cannot assign. Report tells waiting farmers.")
-    if o.status == "on_leave": raise HTTPException(409, f"{o.name} is on leave.")
+    if not m: db.close(); raise HTTPException(404, "machine not found")
+    if not o: db.close(); raise HTTPException(404, "operator not found")
+    if m.status == "breakdown": db.close(); raise HTTPException(409, f"{m.name} is BROKEN DOWN — cannot assign. Report tells waiting farmers.")
+    if o.status == "on_leave": db.close(); raise HTTPException(409, f"{o.name} is on leave.")
     start, end = body.scheduled_start - timedelta(minutes=TRAVEL_BUFFER_MIN), body.scheduled_end + timedelta(minutes=TRAVEL_BUFFER_MIN)
     for other in db.query(Booking).filter(Booking.id != bid, Booking.status.in_(["scheduled", "in_progress", "confirmed"])).all():
         if other.machine_id == body.machine_id or other.operator_id == body.operator_id:
