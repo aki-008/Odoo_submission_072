@@ -67,7 +67,7 @@
     <div class="card">
       <h3 style="margin-top:0">Farmer profile not linked yet</h3>
       <p>Your login <b>{user?.email}</b> is not linked to a farmer khata record, so there are no fields, bookings or bills to show.</p>
-      <p><small>Sign up again with the same name as your khata record, or ask the owner or manager to add you as a farmer with the same name.</small></p>
+      <p><small>Please ask the owner or manager to link your login to your existing farmer khata record.</small></p>
       <button class="btn ghost" onclick={() => go('farmer')}>Refresh my dashboard</button>
     </div>
   {:else}

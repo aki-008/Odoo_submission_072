@@ -61,9 +61,7 @@
     const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
     return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
   };
-  function phoneLink(b: any) {
-    return b.farmer_phone ? `<a href="tel:${b.farmer_phone}">📞 ${b.farmer_phone}</a> · <a href="https://wa.me/91${b.farmer_phone}" target="_blank" rel="noreferrer">WhatsApp</a>` : 'no phone on record';
-  }
+  const phoneDigits = (p: string) => (p || '').replace(/[^\d+]/g, '');
 
   // ---- live clock for the running meter ----
   let nowTs = $state(Date.now());
@@ -319,7 +317,7 @@
             <span class="pill {sess?.status === 'stuck' ? 'red' : sess ? 'amber' : b.status === 'in_progress' ? 'amber' : 'grey'}">{sess ? sess.status : b.status.replace('_', ' ')}</span>
             <p style="margin:.25rem 0"><small>{fmt(b.scheduled_start)} → {fmt(b.scheduled_end)} · {b.village} · {b.crop}</small></p>
             <p style="margin:.25rem 0"><b>{svc?.label ?? b.service}</b> · {b.field_acres || b.est_qty || 0} acres · Machine: {machineName(b.machine_id)} (meter {machine(b.machine_id)?.hour_meter ?? '—'}h)</p>
-            <p style="margin:.25rem 0"><small>{@html phoneLink(b)}</small></p>
+            <p style="margin:.25rem 0"><small>{#if b.farmer_phone}<a href="tel:{phoneDigits(b.farmer_phone)}">📞 {b.farmer_phone}</a> · <a href="https://wa.me/91{phoneDigits(b.farmer_phone).replace(/\D/g, '')}" target="_blank" rel="noreferrer">WhatsApp</a>{:else}no phone on record{/if}</small></p>
             {#if b.notes}<p style="margin:.2rem 0"><small>Note: {b.notes}</small></p>{/if}
             {#if !sess}
               <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin-top:.35rem">

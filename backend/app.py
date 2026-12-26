@@ -183,7 +183,9 @@ def hindi_reschedule(farmer, service, when, reason):
             f"नई तारीख़ {when}। कारण: {reason}। धन्यवाद — धरती एग्री रेंटल्स।")
 
 # ---------------- auth (stdlib pbkdf2 + HMAC token, no extra deps) ----------------
-AUTH_SECRET = os.environ.get("AUTH_SECRET", "dharti-dev-secret-change-in-production")
+AUTH_SECRET = os.environ.get("AUTH_SECRET")
+if not AUTH_SECRET:
+    raise RuntimeError("AUTH_SECRET environment variable must be set before starting the API.")
 def hash_pw(pw: str) -> str:
     salt = secrets.token_hex(16)
     return f"{salt}${hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes.fromhex(salt), 120_000).hex()}"
@@ -231,6 +233,21 @@ def _bearer_user(request: Request, db):
     if not u:
         raise HTTPException(401, "Session expired — please log in again")
     return u
+def require_user(request: Request):
+    db = Session()
+    try:
+        return _bearer_user(request, db)
+    finally:
+        db.close()
+def require_staff(request: Request):
+    db = Session()
+    try:
+        u = _bearer_user(request, db)
+        if u.role not in ("owner", "manager", "staff"):
+            raise HTTPException(403, "Manager or owner access only")
+        return u
+    finally:
+        db.close()
 def require_owner(request: Request):
     db = Session()
     try:
@@ -332,15 +349,14 @@ def register(body: RegisterIn):
     db = Session()
     if db.query(User).filter(User.email == email).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
     u = User(name=body.name.strip(), email=email, password_hash=hash_pw(body.password), role="farmer")
-    f = db.query(Farmer).filter(func.lower(Farmer.name) == body.name.strip().lower()).first()
-    if not f:
-        f = Farmer(name=body.name.strip()); db.add(f); db.flush()
+    f = Farmer(name=body.name.strip())
+    db.add(f); db.flush()
     u.farmer_id = f.id
     db.add(u); db.commit(); db.refresh(u); out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
 
 @app.post("/api/auth/login")
 def login(body: LoginIn):
-    db = Session(); u = db.query(User).filter(User.email == body.email.lower()).first()
+    db = Session(); u = db.query(User).filter(User.email == body.email.strip().lower()).first()
     if not u or not verify_pw(body.password, u.password_hash): db.close(); raise HTTPException(401, "Invalid email or password")
     if u.role == "operator" and u.operator_id:  # manager sees every operator login time
         db.add(OperatorLog(operator_id=u.operator_id, kind="login", detail=f"Logged in as {u.email}"))
@@ -422,23 +438,52 @@ BIGHA_TO_ACRE = 0.27  # Madhya Pradesh bigha ≈ 0.27 acre — district-varying,
 def health(): return {"ok": True, "services": SERVICES, "bigha_to_acre": BIGHA_TO_ACRE}
 
 @app.get("/api/farmers")
-def farmers():
-    db = Session(); rows = db.query(Farmer).all()
-    out = [d(f, fields=[d(x) for x in f.fields]) for f in rows]; db.close(); return out
+def farmers(u: User = Depends(require_user)):
+    db = Session()
+    try:
+        q = db.query(Farmer)
+        if u.role == "farmer":
+            q = q.filter(Farmer.id == u.farmer_id) if u.farmer_id else q.filter(Farmer.id == -1)
+        return [d(f, fields=[d(x) for x in f.fields]) for f in q.all()]
+    finally:
+        db.close()
 @app.post("/api/farmers")
-def create_farmer(body: FarmerIn):
-    db = Session(); f = Farmer(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); out = d(f); db.close(); return out
+def create_farmer(body: FarmerIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        f = Farmer(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); return d(f)
+    finally:
+        db.close()
 @app.get("/api/fields")
-def fields():
-    db = Session(); rows = db.query(Field).all(); out = [d(x) for x in rows]; db.close(); return out
+def fields(u: User = Depends(require_user)):
+    db = Session()
+    try:
+        q = db.query(Field)
+        if u.role == "farmer":
+            q = q.filter(Field.farmer_id == u.farmer_id) if u.farmer_id else q.filter(Field.id == -1)
+        return [d(x) for x in q.all()]
+    finally:
+        db.close()
 @app.post("/api/fields")
-def create_field(body: FieldIn):
-    db = Session(); f = Field(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); out = d(f); db.close(); return out
+def create_field(body: FieldIn, u: User = Depends(require_user)):
+    if u.role == "farmer" and body.farmer_id != u.farmer_id:
+        raise HTTPException(403, "You can only add fields to your own profile")
+    if u.role not in ("owner", "manager", "staff", "farmer"):
+        raise HTTPException(403, "Not allowed to add fields")
+    db = Session()
+    try:
+        f = Field(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); return d(f)
+    finally:
+        db.close()
 @app.get("/api/machines")
-def machines():
-    db = Session(); rows = db.query(Machine).all()
-    out = [d(m, hours_since_service=round(m.hour_meter - m.last_service_hours, 1),
-             service_due=m.hour_meter - m.last_service_hours >= m.service_interval) for m in rows]; db.close(); return out
+def machines(u: User = Depends(require_user)):
+    db = Session()
+    try:
+        rows = db.query(Machine).all()
+        return [d(m, hours_since_service=round(m.hour_meter - m.last_service_hours, 1),
+                  service_due=m.hour_meter - m.last_service_hours >= m.service_interval) for m in rows]
+    finally:
+        db.close()
 def operator_summary(db, o):
     """Operator profile + login/work/leave/salary summary for the manager desk."""
     user = db.query(User).filter(User.operator_id == o.id).order_by(User.id.asc()).first()
@@ -457,9 +502,17 @@ def operator_summary(db, o):
              leave_count=sum(1 for l in logs if l.kind == "leave"))
 
 @app.get("/api/operators")
-def operators():
-    db = Session(); rows = db.query(Operator).order_by(Operator.id.asc()).all()
-    out = [operator_summary(db, x) for x in rows]; db.close(); return out
+def operators(u: User = Depends(require_user)):
+    db = Session()
+    try:
+        rows = db.query(Operator).order_by(Operator.id.asc()).all()
+        if u.role in ("owner", "manager", "staff"):
+            return [operator_summary(db, x) for x in rows]
+        if u.role == "operator":
+            return [operator_summary(db, x) if x.id == u.operator_id else {"id": x.id, "name": x.name, "status": x.status} for x in rows]
+        return [{"id": x.id, "name": x.name, "status": x.status} for x in rows]
+    finally:
+        db.close()
 
 @app.post("/api/operators")
 def create_operator(body: OperatorIn, owner: User = Depends(require_owner)):
@@ -540,52 +593,83 @@ def set_manager_account(uid: int, body: ManagerAccountIn, owner: User = Depends(
     db.close(); return out
 
 @app.post("/api/operators/{oid}/salary")
-def pay_operator_salary(oid: int, body: SalaryIn):
+def pay_operator_salary(oid: int, body: SalaryIn, u: User = Depends(require_staff)):
     """Manager logs a salary payment; earned = worked hours x hourly wage."""
     if body.amount <= 0: raise HTTPException(400, "Salary amount must be greater than zero")
-    db = Session(); op = db.get(Operator, oid)
-    if not op: db.close(); raise HTTPException(404, "operator not found")
-    note = body.note.strip() or f"Salary paid ₹{body.amount:,.0f}"
-    db.add(OperatorLog(operator_id=op.id, kind="salary", detail=note, amount=round(body.amount, 2)))
-    db.commit(); out = operator_summary(db, op)
-    out["message"] = f"Salary payment of ₹{body.amount:,.0f} logged for {op.name}"
-    db.close(); return out
+    db = Session()
+    try:
+        op = db.get(Operator, oid)
+        if not op: raise HTTPException(404, "operator not found")
+        note = body.note.strip() or f"Salary paid ₹{body.amount:,.0f}"
+        db.add(OperatorLog(operator_id=op.id, kind="salary", detail=note, amount=round(body.amount, 2)))
+        db.commit(); out = operator_summary(db, op)
+        out["message"] = f"Salary payment of ₹{body.amount:,.0f} logged for {op.name}"
+        return out
+    finally:
+        db.close()
 
 @app.get("/api/operator-logs")
-def operator_logs(operator_id: int | None = None, limit: int = 150):
-    db = Session(); q = db.query(OperatorLog).order_by(OperatorLog.id.desc())
-    if operator_id: q = q.filter(OperatorLog.operator_id == operator_id)
-    rows = q.limit(max(1, min(limit, 500))).all(); out = []
-    for l in rows:
-        op = db.get(Operator, l.operator_id)
-        out.append(d(l, operator_name=op.name if op else ""))
-    db.close(); return out
+def operator_logs(operator_id: int | None = None, limit: int = 150, u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        q = db.query(OperatorLog).order_by(OperatorLog.id.desc())
+        if u.role == "operator":
+            q = q.filter(OperatorLog.operator_id == u.operator_id) if u.operator_id else q.filter(OperatorLog.id == -1)
+        elif operator_id:
+            q = q.filter(OperatorLog.operator_id == operator_id)
+        rows = q.limit(max(1, min(limit, 500))).all(); out = []
+        for l in rows:
+            op = db.get(Operator, l.operator_id)
+            out.append(d(l, operator_name=op.name if op else ""))
+        return out
+    finally:
+        db.close()
 
 @app.get("/api/bookings")
-def bookings(status: str | None = None):
-    db = Session(); q = db.query(Booking).order_by(Booking.created_at.asc(), Booking.id.asc())  # fair FIFO queue
-    if status: q = q.filter(Booking.status == status)
-    rows = q.all(); out = []
-    for i, b in enumerate(rows):
-        f = db.get(Farmer, b.farmer_id); fld = db.get(Field, b.field_id) if b.field_id else None
-        out.append(d(b, farmer_name=f.name if f else "", village=f.village if f else "",
-                     farmer_phone=f.phone if f else "",
-                     field_acres=fld.acres if fld else b.est_qty, queue_position=i + 1,
-                     hindi_sms=hindi_booking(f, b.service, b.requested_date, fld.acres if fld else b.est_qty) if f else ""))
-    db.close(); return out
+def bookings(status: str | None = None, u: User = Depends(require_user)):
+    db = Session()
+    try:
+        q = db.query(Booking).order_by(Booking.created_at.asc(), Booking.id.asc())  # fair FIFO queue
+        if status: q = q.filter(Booking.status == status)
+        if u.role == "farmer":
+            q = q.filter(Booking.farmer_id == u.farmer_id) if u.farmer_id else q.filter(Booking.id == -1)
+        elif u.role == "operator":
+            q = q.filter(Booking.operator_id == u.operator_id) if u.operator_id else q.filter(Booking.id == -1)
+        rows = q.all(); out = []
+        for i, b in enumerate(rows):
+            f = db.get(Farmer, b.farmer_id); fld = db.get(Field, b.field_id) if b.field_id else None
+            out.append(d(b, farmer_name=f.name if f else "", village=f.village if f else "",
+                         farmer_phone=f.phone if f else "",
+                         field_acres=fld.acres if fld else b.est_qty, queue_position=i + 1,
+                         hindi_sms=hindi_booking(f, b.service, b.requested_date, fld.acres if fld else b.est_qty) if f else ""))
+        return out
+    finally:
+        db.close()
 
 @app.post("/api/bookings")
-def create_booking(body: BookingIn):
+def create_booking(body: BookingIn, u: User = Depends(require_user)):
     if body.service not in SERVICES: raise HTTPException(400, "unknown service")
-    db = Session(); b = Booking(**body.model_dump())
-    if not b.est_qty and b.field_id:
-        fld = db.get(Field, b.field_id)
-        if fld: b.est_qty = fld.acres
-    db.add(b); db.commit(); db.refresh(b)
-    f = db.get(Farmer, b.farmer_id); out = d(b, hindi_sms=hindi_booking(f, b.service, b.requested_date, b.est_qty)); db.close(); return out
+    if u.role == "farmer" and body.farmer_id != u.farmer_id:
+        raise HTTPException(403, "You can only create bookings for your own profile")
+    if u.role not in ("owner", "manager", "staff", "farmer"):
+        raise HTTPException(403, "Not allowed to create bookings")
+    db = Session()
+    try:
+        f = db.get(Farmer, body.farmer_id)
+        if not f: raise HTTPException(404, "farmer not found")
+        b = Booking(**body.model_dump())
+        if not b.est_qty and b.field_id:
+            fld = db.get(Field, b.field_id)
+            if fld: b.est_qty = fld.acres
+        db.add(b); db.commit(); db.refresh(b)
+        return d(b, hindi_sms=hindi_booking(f, b.service, b.requested_date, b.est_qty))
+    finally:
+        db.close()
 
 @app.post("/api/bookings/{bid}/assign")
-def assign(bid: int, body: AssignIn):
+def assign(bid: int, body: AssignIn, u: User = Depends(require_staff)):
     """One machine/operator never promised twice: overlap check incl. travel buffer -> 409."""
     db = Session(); b = db.get(Booking, bid)
     if not b: db.close(); raise HTTPException(404, "booking not found")
@@ -629,19 +713,23 @@ def _shift_booking(db, b: Booking, days: int, new_start, reason: str):
     return None
 
 @app.post("/api/bookings/{bid}/reschedule")
-def reschedule(bid: int, body: RescheduleIn):
+def reschedule(bid: int, body: RescheduleIn, u: User = Depends(require_staff)):
     """Manager's rain/delay button: shift one job by N days (or to a new start), duration preserved."""
-    db = Session(); b = db.get(Booking, bid)
-    if not b: raise HTTPException(404, "booking not found")
-    if b.status in ("completed", "cancelled"): db.close(); raise HTTPException(409, f"booking #{bid} is already {b.status} — cannot reschedule")
-    err = _shift_booking(db, b, body.days, body.new_start, body.reason)
-    if err: db.rollback(); db.close(); raise HTTPException(409, f"Conflict: {err}. Pick another day — queue stays fair.")
-    f = db.get(Farmer, b.farmer_id)
-    when = (b.scheduled_start or b.requested_date)
-    out = d(b, hindi_sms=hindi_reschedule(f, b.service, when, body.reason) if f else ""); db.commit(); db.close(); return out
+    db = Session()
+    try:
+        b = db.get(Booking, bid)
+        if not b: raise HTTPException(404, "booking not found")
+        if b.status in ("completed", "cancelled"): raise HTTPException(409, f"booking #{bid} is already {b.status} — cannot reschedule")
+        err = _shift_booking(db, b, body.days, body.new_start, body.reason)
+        if err: db.rollback(); raise HTTPException(409, f"Conflict: {err}. Pick another day — queue stays fair.")
+        f = db.get(Farmer, b.farmer_id)
+        when = (b.scheduled_start or b.requested_date)
+        out = d(b, hindi_sms=hindi_reschedule(f, b.service, when, body.reason) if f else ""); db.commit(); return out
+    finally:
+        db.close()
 
 @app.post("/api/bookings/reschedule-today")
-def reschedule_today(body: RescheduleIn):
+def reschedule_today(body: RescheduleIn, u: User = Depends(require_staff)):
     """One tap for a rainy morning: shift every job scheduled today by N days. Conflicting jobs are skipped, not force-moved."""
     db = Session(); today = datetime.utcnow().date()
     rows = [b for b in db.query(Booking).filter(Booking.status.in_(["scheduled", "in_progress", "confirmed"])).all()
@@ -655,17 +743,41 @@ def reschedule_today(body: RescheduleIn):
             "message": f"{len(shifted)} job(s) shifted +{body.days} day(s) ({body.reason}); {len(skipped)} skipped due to conflicts."}
 
 @app.post("/api/bookings/{bid}/status")
-def set_status(bid: int, body: StatusIn):
-    db = Session(); b = db.get(Booking, bid)
-    if not b: raise HTTPException(404, "not found")
-    b.status = body.status; db.commit(); out = d(b); db.close(); return out
+def set_status(bid: int, body: StatusIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        b = db.get(Booking, bid)
+        if not b: raise HTTPException(404, "not found")
+        b.status = body.status; db.commit(); return d(b)
+    finally:
+        db.close()
 
 @app.get("/api/jobs")
-def jobs():
-    db = Session(); rows = db.query(Job).order_by(Job.id.desc()).all(); out = [d(j) for j in rows]; db.close(); return out
+def jobs(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        q = db.query(Job).order_by(Job.id.desc())
+        if u.role == "operator":
+            q = q.join(Booking, Job.booking_id == Booking.id).filter(Booking.operator_id == u.operator_id) if u.operator_id else q.filter(Job.id == -1)
+        return [d(j) for j in q.all()]
+    finally:
+        db.close()
+
+MAX_PHOTO_DATA_LEN = 2_000_000  # ~1.5 MB binary JPEG as base64 data URL
+
+def _validate_photo_data(photo_data: str):
+    if not photo_data:
+        return
+    if len(photo_data) > MAX_PHOTO_DATA_LEN:
+        raise HTTPException(400, "Photo is too large — please upload a smaller image")
+    if not photo_data.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+        raise HTTPException(400, "Invalid photo format — only JPEG, PNG or WebP images are allowed")
 
 def _finalize_job(db, b, *, start_meter, end_meter, stuck_hours, area_acres, photo_name="", photo_data="", diesel_litres=0, farmer_confirmed=False, farmer_confirm_name=""):
     """Meter record -> Job + auto-bill. Shared by the plain job form and live meter sessions."""
+    _validate_photo_data(photo_data)
     hours = max(0.0, round(end_meter - start_meter - stuck_hours, 2))  # stuck time (black soil) not billed
     qty = hours if SERVICES[b.service]["unit"] == "hour" else area_acres
     f = db.get(Farmer, b.farmer_id)
@@ -694,15 +806,28 @@ def _finalize_job(db, b, *, start_meter, end_meter, stuck_hours, area_acres, pho
     return job, inv, followup
 
 @app.post("/api/jobs")
-def complete_job(body: JobIn):
+def complete_job(body: JobIn, u: User = Depends(require_user)):
     """Operator's phone record: meter readings, area, photo, farmer confirm -> bill follows the record."""
-    db = Session(); b = db.get(Booking, body.booking_id)
-    if not b: raise HTTPException(404, "booking not found")
-    job, inv, followup = _finalize_job(db, b, start_meter=body.start_meter, end_meter=body.end_meter, stuck_hours=body.stuck_hours,
-                                       area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
-                                       diesel_litres=body.diesel_litres, farmer_confirmed=body.farmer_confirmed)
-    db.commit(); db.refresh(job); db.refresh(inv)
-    out = {**d(job), "invoice_id": inv.id, "followup": followup}; db.close(); return out
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to record jobs")
+    if body.end_meter < body.start_meter: raise HTTPException(400, "End meter cannot be less than start meter")
+    if body.stuck_hours < 0: raise HTTPException(400, "Stuck hours cannot be negative")
+    if body.area_acres < 0: raise HTTPException(400, "Area covered cannot be negative")
+    if body.diesel_litres < 0: raise HTTPException(400, "Diesel litres cannot be negative")
+    db = Session()
+    try:
+        b = db.get(Booking, body.booking_id)
+        if not b: raise HTTPException(404, "booking not found")
+        if u.role == "operator" and b.operator_id != u.operator_id:
+            raise HTTPException(403, "You can only complete jobs assigned to you")
+        if b.status in ("completed", "cancelled"): raise HTTPException(409, f"booking #{b.id} is already {b.status}")
+        job, inv, followup = _finalize_job(db, b, start_meter=body.start_meter, end_meter=body.end_meter, stuck_hours=body.stuck_hours,
+                                           area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
+                                           diesel_litres=body.diesel_litres, farmer_confirmed=body.farmer_confirmed)
+        db.commit(); db.refresh(job); db.refresh(inv)
+        return {**d(job), "invoice_id": inv.id, "followup": followup}
+    finally:
+        db.close()
 
 # ---------------- live meter sessions (operator Start / Stuck / Stop buttons) ----------------
 def _session_out(db, s):
@@ -723,211 +848,360 @@ def _close_stuck(s, now):
     s.stuck_started_at = None
 
 @app.get("/api/job-sessions")
-def job_sessions(operator_id: int | None = None):
-    db = Session(); q = db.query(JobSession).order_by(JobSession.id.desc())
-    if operator_id: q = q.filter(JobSession.operator_id == operator_id)
-    out = [_session_out(db, s) for s in q.all()]; db.close(); return out
+def job_sessions(operator_id: int | None = None, u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        q = db.query(JobSession).order_by(JobSession.id.desc())
+        if u.role == "operator":
+            q = q.filter(JobSession.operator_id == u.operator_id) if u.operator_id else q.filter(JobSession.id == -1)
+        elif operator_id:
+            q = q.filter(JobSession.operator_id == operator_id)
+        return [_session_out(db, s) for s in q.all()]
+    finally:
+        db.close()
 
 @app.post("/api/job-sessions")
-def start_session(body: SessionStartIn):
+def start_session(body: SessionStartIn, u: User = Depends(require_user)):
     """▶ Start meter: opens the live timer for this booking at the entered hour-meter reading."""
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to start job sessions")
     if body.start_meter < 0: raise HTTPException(400, "Start meter cannot be negative")
-    db = Session(); b = db.get(Booking, body.booking_id)
-    if not b: raise HTTPException(404, "booking not found")
-    if b.status in ("completed", "cancelled"): db.close(); raise HTTPException(409, f"booking #{b.id} is already {b.status}")
-    live = db.query(JobSession).filter(JobSession.status.in_(["running", "stuck", "stopped"])).all()
-    if any(s.booking_id == b.id for s in live): db.close(); raise HTTPException(409, "This job's meter is already running")
-    if b.operator_id and any(s.operator_id == b.operator_id for s in live):
-        db.close(); raise HTTPException(409, "You already have a job running — stop & complete it before starting another")
-    s = JobSession(booking_id=b.id, operator_id=b.operator_id, machine_id=b.machine_id, start_meter=body.start_meter)
-    db.add(s); b.status = "in_progress"
-    if b.machine_id: db.get(Machine, b.machine_id).status = "busy"
-    if b.operator_id:
-        o = db.get(Operator, b.operator_id); o.status = "on_job"
-        db.add(OperatorLog(operator_id=o.id, kind="work", detail=f"Job #{b.id} meter started at {body.start_meter}h — timer running"))
-    db.commit(); db.refresh(s); out = _session_out(db, s); db.close(); return out
+    db = Session()
+    try:
+        b = db.get(Booking, body.booking_id)
+        if not b: raise HTTPException(404, "booking not found")
+        if u.role == "operator" and b.operator_id != u.operator_id:
+            raise HTTPException(403, "You can only start jobs assigned to you")
+        if b.status in ("completed", "cancelled"): raise HTTPException(409, f"booking #{b.id} is already {b.status}")
+        live = db.query(JobSession).filter(JobSession.status.in_(["running", "stuck", "stopped"])).all()
+        if any(s.booking_id == b.id for s in live): raise HTTPException(409, "This job's meter is already running")
+        if b.operator_id and any(s.operator_id == b.operator_id for s in live):
+            raise HTTPException(409, "You already have a job running — stop & complete it before starting another")
+        s = JobSession(booking_id=b.id, operator_id=b.operator_id, machine_id=b.machine_id, start_meter=body.start_meter)
+        db.add(s); b.status = "in_progress"
+        if b.machine_id: db.get(Machine, b.machine_id).status = "busy"
+        if b.operator_id:
+            o = db.get(Operator, b.operator_id); o.status = "on_job"
+            db.add(OperatorLog(operator_id=o.id, kind="work", detail=f"Job #{b.id} meter started at {body.start_meter}h — timer running"))
+        db.commit(); db.refresh(s); return _session_out(db, s)
+    finally:
+        db.close()
 
 @app.post("/api/job-sessions/{sid}/stuck")
-def toggle_stuck(sid: int, body: StuckIn):
+def toggle_stuck(sid: int, body: StuckIn, u: User = Depends(require_user)):
     """⏸ Stuck button: starts/stops the excluded stuck timer (wet black soil, refuelling waits, etc.)."""
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to update job sessions")
     if body.action not in ("start", "stop"): raise HTTPException(400, "action must be start or stop")
-    db = Session(); s = db.get(JobSession, sid)
-    if not s: raise HTTPException(404, "session not found")
-    if s.status not in ("running", "stuck"): db.close(); raise HTTPException(409, "Stuck timer only works while the meter is running — start the job first")
-    now = datetime.utcnow()
-    if body.action == "start":
-        if s.status == "stuck": db.close(); raise HTTPException(409, "Already marked stuck")
-        s.stuck_started_at = now; s.status = "stuck"
-        detail = f"Job #{s.booking_id} marked STUCK — stuck time excluded from bill"
-    else:
-        if s.status != "stuck": db.close(); raise HTTPException(409, "Not marked stuck right now")
-        _close_stuck(s, now); s.status = "running"
-        detail = f"Job #{s.booking_id} resumed work — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck so far (excluded)"
-    if s.operator_id: db.add(OperatorLog(operator_id=s.operator_id, kind="work", detail=detail))
-    db.commit(); out = _session_out(db, s); db.close(); return out
+    db = Session()
+    try:
+        s = db.get(JobSession, sid)
+        if not s: raise HTTPException(404, "session not found")
+        if u.role == "operator" and s.operator_id != u.operator_id:
+            raise HTTPException(403, "You can only update your own job session")
+        if s.status not in ("running", "stuck"): raise HTTPException(409, "Stuck timer only works while the meter is running — start the job first")
+        now = datetime.utcnow()
+        if body.action == "start":
+            if s.status == "stuck": raise HTTPException(409, "Already marked stuck")
+            s.stuck_started_at = now; s.status = "stuck"
+            detail = f"Job #{s.booking_id} marked STUCK — stuck time excluded from bill"
+        else:
+            if s.status != "stuck": raise HTTPException(409, "Not marked stuck right now")
+            _close_stuck(s, now); s.status = "running"
+            detail = f"Job #{s.booking_id} resumed work — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck so far (excluded)"
+        if s.operator_id: db.add(OperatorLog(operator_id=s.operator_id, kind="work", detail=detail))
+        db.commit(); return _session_out(db, s)
+    finally:
+        db.close()
 
 @app.post("/api/job-sessions/{sid}/stop")
-def stop_session(sid: int, body: StopIn):
+def stop_session(sid: int, body: StopIn, u: User = Depends(require_user)):
     """⏹ Stop meter: freezes end-meter + total stuck time; acres/photo/farmer-confirm then complete the bill."""
-    db = Session(); s = db.get(JobSession, sid)
-    if not s: raise HTTPException(404, "session not found")
-    if s.status not in ("running", "stuck"): db.close(); raise HTTPException(409, "Meter is not running for this job")
-    if body.end_meter < s.start_meter: db.close(); raise HTTPException(400, f"End meter ({body.end_meter}h) cannot be less than start meter ({s.start_meter}h)")
-    now = datetime.utcnow(); _close_stuck(s, now)
-    s.end_meter = body.end_meter; s.stopped_at = now; s.status = "stopped"
-    if s.operator_id:
-        db.add(OperatorLog(operator_id=s.operator_id, kind="work",
-                           detail=f"Job #{s.booking_id} meter stopped at {body.end_meter}h — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck excluded, awaiting acres/photo/farmer confirm"))
-    db.commit(); out = _session_out(db, s); db.close(); return out
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to stop job sessions")
+    db = Session()
+    try:
+        s = db.get(JobSession, sid)
+        if not s: raise HTTPException(404, "session not found")
+        if u.role == "operator" and s.operator_id != u.operator_id:
+            raise HTTPException(403, "You can only stop your own job session")
+        if s.status not in ("running", "stuck"): raise HTTPException(409, "Meter is not running for this job")
+        if body.end_meter < s.start_meter: raise HTTPException(400, f"End meter ({body.end_meter}h) cannot be less than start meter ({s.start_meter}h)")
+        now = datetime.utcnow(); _close_stuck(s, now)
+        s.end_meter = body.end_meter; s.stopped_at = now; s.status = "stopped"
+        if s.operator_id:
+            db.add(OperatorLog(operator_id=s.operator_id, kind="work",
+                               detail=f"Job #{s.booking_id} meter stopped at {body.end_meter}h — {round((s.stuck_seconds or 0) / 3600, 2)}h stuck excluded, awaiting acres/photo/farmer confirm"))
+        db.commit(); return _session_out(db, s)
+    finally:
+        db.close()
 
 @app.post("/api/job-sessions/{sid}/complete")
-def complete_session(sid: int, body: SessionCompleteIn):
+def complete_session(sid: int, body: SessionCompleteIn, u: User = Depends(require_user)):
     """Finish a stopped session: acres + field photo + farmer confirmation (+ diesel) -> Job & bill, machine/operator released."""
-    db = Session(); s = db.get(JobSession, sid)
-    if not s: raise HTTPException(404, "session not found")
-    if s.status != "stopped": db.close(); raise HTTPException(409, "Stop the meter first, then record acres, photo and farmer confirmation")
-    if not body.farmer_confirmed: db.close(); raise HTTPException(400, "Farmer confirmation is required — show the billable hours/acres to the farmer and tick confirm")
-    if not body.photo_name and not body.photo_data: db.close(); raise HTTPException(400, "Field photo is required — upload a photo of the finished field")
-    if body.area_acres <= 0: db.close(); raise HTTPException(400, "Area covered (acres) must be greater than zero")
-    b = db.get(Booking, s.booking_id)
-    if not b: db.close(); raise HTTPException(404, "booking not found")
-    stuck_hours = round((s.stuck_seconds or 0) / 3600, 2)
-    job, inv, followup = _finalize_job(db, b, start_meter=s.start_meter, end_meter=s.end_meter, stuck_hours=stuck_hours,
-                                       area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
-                                       diesel_litres=body.diesel_litres, farmer_confirmed=True,
-                                       farmer_confirm_name=body.farmer_confirm_name.strip())
-    s.status = "completed"; s.completed_at = datetime.utcnow()
-    db.commit(); db.refresh(job); db.refresh(inv)
-    out = {**d(job), "invoice_id": inv.id, "followup": followup, "session_id": s.id, "session_status": s.status}; db.close(); return out
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to complete job sessions")
+    db = Session()
+    try:
+        s = db.get(JobSession, sid)
+        if not s: raise HTTPException(404, "session not found")
+        if u.role == "operator" and s.operator_id != u.operator_id:
+            raise HTTPException(403, "You can only complete your own job session")
+        if s.status != "stopped": raise HTTPException(409, "Stop the meter first, then record acres, photo and farmer confirmation")
+        if not body.farmer_confirmed: raise HTTPException(400, "Farmer confirmation is required — show the billable hours/acres to the farmer and tick confirm")
+        if not body.photo_name and not body.photo_data: raise HTTPException(400, "Field photo is required — upload a photo of the finished field")
+        if body.area_acres <= 0: raise HTTPException(400, "Area covered (acres) must be greater than zero")
+        b = db.get(Booking, s.booking_id)
+        if not b: raise HTTPException(404, "booking not found")
+        stuck_hours = round((s.stuck_seconds or 0) / 3600, 2)
+        job, inv, followup = _finalize_job(db, b, start_meter=s.start_meter, end_meter=s.end_meter, stuck_hours=stuck_hours,
+                                           area_acres=body.area_acres, photo_name=body.photo_name, photo_data=body.photo_data,
+                                           diesel_litres=body.diesel_litres, farmer_confirmed=True,
+                                           farmer_confirm_name=body.farmer_confirm_name.strip())
+        s.status = "completed"; s.completed_at = datetime.utcnow()
+        db.commit(); db.refresh(job); db.refresh(inv)
+        return {**d(job), "invoice_id": inv.id, "followup": followup, "session_id": s.id, "session_status": s.status}
+    finally:
+        db.close()
 
 @app.post("/api/diesel")
-def diesel(body: DieselIn):
-    db = Session(); log = DieselLog(**body.model_dump()); db.add(log)
-    m = db.get(Machine, body.machine_id); m.diesel_litres_total += body.litres
-    db.commit(); db.refresh(log); out = d(log); db.close(); return out
+def diesel(body: DieselIn, u: User = Depends(require_user)):
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to log diesel")
+    if body.litres <= 0: raise HTTPException(400, "Diesel litres must be greater than zero")
+    if body.cost < 0: raise HTTPException(400, "Diesel cost cannot be negative")
+    db = Session()
+    try:
+        m = db.get(Machine, body.machine_id)
+        if not m: raise HTTPException(404, "machine not found")
+        log = DieselLog(**body.model_dump()); db.add(log)
+        m.diesel_litres_total += body.litres
+        db.commit(); db.refresh(log); return d(log)
+    finally:
+        db.close()
 @app.get("/api/diesel")
-def diesel_list():
-    db = Session(); rows = db.query(DieselLog).order_by(DieselLog.id.desc()).all(); out = [d(x) for x in rows]; db.close(); return out
+def diesel_list(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        rows = db.query(DieselLog).order_by(DieselLog.id.desc()).all()
+        return [d(x) for x in rows]
+    finally:
+        db.close()
 
 @app.get("/api/tools")
-def tools():
-    db = Session(); rows = db.query(Tool).all(); out = [d(t) for t in rows]; db.close(); return out
+def tools(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        return [d(t) for t in db.query(Tool).all()]
+    finally:
+        db.close()
 @app.post("/api/tools")
-def create_tool(body: ToolIn):
-    db = Session(); t = Tool(**body.model_dump()); db.add(t); db.commit(); db.refresh(t); out = d(t); db.close(); return out
+def create_tool(body: ToolIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        t = Tool(**body.model_dump()); db.add(t); db.commit(); db.refresh(t); return d(t)
+    finally:
+        db.close()
 @app.get("/api/tool-issues")
-def issues():
-    db = Session(); rows = db.query(ToolIssue).order_by(ToolIssue.id.desc()).all()
-    out = []
-    for i in rows:
-        t = db.get(Tool, i.tool_id); f = db.get(Farmer, i.farmer_id)
-        overdue = (not i.returned_at) and i.expected_return and i.expected_return < date.today().isoformat()
-        out.append(d(i, tool_name=t.name if t else "", serial=t.serial if t else "", farmer_name=f.name if f else "", overdue=bool(overdue)))
-    db.close(); return out
+def issues(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        rows = db.query(ToolIssue).order_by(ToolIssue.id.desc()).all()
+        out = []
+        for i in rows:
+            t = db.get(Tool, i.tool_id); f = db.get(Farmer, i.farmer_id)
+            overdue = (not i.returned_at) and i.expected_return and i.expected_return < date.today().isoformat()
+            out.append(d(i, tool_name=t.name if t else "", serial=t.serial if t else "", farmer_name=f.name if f else "", overdue=bool(overdue)))
+        return out
+    finally:
+        db.close()
 @app.post("/api/tool-issues")
-def checkout(body: IssueIn):
-    db = Session(); t = db.get(Tool, body.tool_id)
-    if not t or t.status != "available": raise HTTPException(409, "tool not available")
-    t.status = "with_farmer"; t.condition = body.out_condition
-    issue = ToolIssue(**body.model_dump()); db.add(issue); db.commit(); db.refresh(issue); out = d(issue); db.close(); return out
+def checkout(body: IssueIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        t = db.get(Tool, body.tool_id)
+        if not t or t.status != "available": raise HTTPException(409, "tool not available")
+        t.status = "with_farmer"; t.condition = body.out_condition
+        issue = ToolIssue(**body.model_dump()); db.add(issue); db.commit(); db.refresh(issue); return d(issue)
+    finally:
+        db.close()
 @app.post("/api/tool-issues/{iid}/return")
-def checkin(iid: int, body: ReturnIn):
+def checkin(iid: int, body: ReturnIn, u: User = Depends(require_staff)):
     """Deposit ₹1,000 held; damage taken from it, late days ₹300/day on their own line, rest returned."""
-    db = Session(); i = db.get(ToolIssue, iid)
-    if not i: raise HTTPException(404, "issue not found")
-    i.returned_at = datetime.utcnow(); i.in_condition = body.in_condition; i.damage_charge = body.damage_charge
-    exp = date.fromisoformat(i.expected_return); late = max(0, (date.today() - exp).days)
-    i.late_days, i.late_charge = late, late * SERVICES["small_tools"]["rate"]
-    t = db.get(Tool, i.tool_id); t.status = "available"; t.condition = body.in_condition
-    rent = i.rent_days * SERVICES["small_tools"]["rate"]
-    deposit_refund = max(0, i.deposit - body.damage_charge)
-    lines = f"Small Tools rent ₹{rent:,.0f} | Late {late} day(s) ₹{i.late_charge:,.0f} | Damage ₹{body.damage_charge:,.0f} (from ₹{i.deposit:,.0f} deposit) | Deposit refund ₹{deposit_refund:,.0f}"
-    inv = Invoice(farmer_id=i.farmer_id, tool_issue_id=i.id, lines=lines, amount=rent + i.late_charge,
-                  due_date=date.today().isoformat())
-    db.add(inv); db.commit()
-    out = {**d(i), "deposit_refund": deposit_refund, "invoice_id": inv.id}; db.close(); return out
+    if body.damage_charge < 0: raise HTTPException(400, "Damage charge cannot be negative")
+    db = Session()
+    try:
+        i = db.get(ToolIssue, iid)
+        if not i: raise HTTPException(404, "issue not found")
+        if i.returned_at is not None: raise HTTPException(409, "tool already returned")
+        i.returned_at = datetime.utcnow(); i.in_condition = body.in_condition; i.damage_charge = body.damage_charge
+        exp = date.fromisoformat(i.expected_return); late = max(0, (date.today() - exp).days)
+        i.late_days, i.late_charge = late, late * SERVICES["small_tools"]["rate"]
+        t = db.get(Tool, i.tool_id); t.status = "available"; t.condition = body.in_condition
+        rent = i.rent_days * SERVICES["small_tools"]["rate"]
+        deposit_refund = max(0, i.deposit - body.damage_charge)
+        lines = f"Small Tools rent ₹{rent:,.0f} | Late {late} day(s) ₹{i.late_charge:,.0f} | Damage ₹{body.damage_charge:,.0f} (from ₹{i.deposit:,.0f} deposit) | Deposit refund ₹{deposit_refund:,.0f}"
+        inv = Invoice(farmer_id=i.farmer_id, tool_issue_id=i.id, lines=lines, amount=rent + i.late_charge,
+                      due_date=date.today().isoformat())
+        db.add(inv); db.commit()
+        return {**d(i), "deposit_refund": deposit_refund, "invoice_id": inv.id}
+    finally:
+        db.close()
 
 @app.get("/api/spares")
-def spares():
-    db = Session(); rows = db.query(Spare).all(); out = [d(s, low=s.qty < s.min_qty) for s in rows]; db.close(); return out
+def spares(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        return [d(s, low=s.qty < s.min_qty) for s in db.query(Spare).all()]
+    finally:
+        db.close()
 @app.post("/api/spares")
-def create_spare(body: SpareIn):
-    db = Session(); s = Spare(**body.model_dump()); db.add(s); db.commit(); db.refresh(s); out = d(s); db.close(); return out
+def create_spare(body: SpareIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        s = Spare(**body.model_dump()); db.add(s); db.commit(); db.refresh(s); return d(s)
+    finally:
+        db.close()
 @app.get("/api/breakdowns")
-def breakdowns():
-    db = Session(); rows = db.query(Breakdown).order_by(Breakdown.id.desc()).all()
-    out = []
-    for b in rows:
-        m = db.get(Machine, b.machine_id); out.append(d(b, machine_name=m.name if m else ""))
-    db.close(); return out
+def breakdowns(u: User = Depends(require_user)):
+    if u.role == "farmer":
+        return []
+    db = Session()
+    try:
+        rows = db.query(Breakdown).order_by(Breakdown.id.desc()).all()
+        out = []
+        for b in rows:
+            m = db.get(Machine, b.machine_id); out.append(d(b, machine_name=m.name if m else ""))
+        return out
+    finally:
+        db.close()
 @app.post("/api/breakdowns")
-def report_breakdown(body: BreakdownIn):
+def report_breakdown(body: BreakdownIn, u: User = Depends(require_user)):
     """Breakdown reaches mechanic at once; waiting farmers are told (count = queued bookings for that machine)."""
-    db = Session(); m = db.get(Machine, body.machine_id)
-    if not m: raise HTTPException(404, "machine not found")
-    m.status = "breakdown"; waiting = db.query(Booking).filter(Booking.machine_id == m.id, Booking.status.in_(["pending", "scheduled"])).count()
-    if body.description.lower().find("harvest") >= 0 or m.mtype == "harvester": waiting = max(waiting, 3)
-    br = Breakdown(machine_id=m.id, description=body.description, mechanic_notified=True, farmers_notified=waiting)
-    db.add(br); db.commit(); db.refresh(br)
-    out = {**d(br), "message": f"Mechanic notified. {waiting} waiting farmer(s) told of delay."}; db.close(); return out
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to report breakdowns")
+    db = Session()
+    try:
+        m = db.get(Machine, body.machine_id)
+        if not m: raise HTTPException(404, "machine not found")
+        m.status = "breakdown"; waiting = db.query(Booking).filter(Booking.machine_id == m.id, Booking.status.in_(["pending", "scheduled"])).count()
+        if body.description.lower().find("harvest") >= 0 or m.mtype == "harvester": waiting = max(waiting, 3)
+        br = Breakdown(machine_id=m.id, description=body.description, mechanic_notified=True, farmers_notified=waiting)
+        db.add(br); db.commit(); db.refresh(br)
+        return {**d(br), "message": f"Mechanic notified. {waiting} waiting farmer(s) told of delay."}
+    finally:
+        db.close()
 @app.post("/api/breakdowns/{bid}/resolve")
-def resolve_breakdown(bid: int):
-    db = Session(); br = db.get(Breakdown, bid)
-    if not br: raise HTTPException(404, "not found")
-    br.status = "resolved"; m = db.get(Machine, br.machine_id); m.status = "available"; db.commit(); db.close(); return {"ok": True}
+def resolve_breakdown(bid: int, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        br = db.get(Breakdown, bid)
+        if not br: raise HTTPException(404, "not found")
+        br.status = "resolved"; m = db.get(Machine, br.machine_id); m.status = "available"; db.commit(); return {"ok": True}
+    finally:
+        db.close()
 @app.post("/api/operators/{oid}/status")
-def set_operator_status(oid: int, body: StatusIn):
+def set_operator_status(oid: int, body: StatusIn, u: User = Depends(require_user)):
     """Manager marks manpower live availability: available | on_job | on_leave. Leave changes are logged."""
+    if u.role == "operator" and u.operator_id != oid:
+        raise HTTPException(403, "You can only update your own status")
+    if u.role not in ("owner", "manager", "staff", "operator"):
+        raise HTTPException(403, "Not allowed to update operator status")
     if body.status not in ("available", "on_job", "on_leave"): raise HTTPException(400, "status must be available, on_job or on_leave")
-    db = Session(); o = db.get(Operator, oid)
-    if not o: raise HTTPException(404, "operator not found")
-    old = o.status; o.status = body.status
-    if old != body.status:
-        if body.status == "on_leave":
-            db.add(OperatorLog(operator_id=o.id, kind="leave", detail="Marked on leave"))
-        elif old == "on_leave":
-            db.add(OperatorLog(operator_id=o.id, kind="leave", detail=f"Returned from leave — now {body.status.replace('_', ' ')}"))
-    db.commit(); out = operator_summary(db, o); db.close(); return out
+    db = Session()
+    try:
+        o = db.get(Operator, oid)
+        if not o: raise HTTPException(404, "operator not found")
+        old = o.status; o.status = body.status
+        if old != body.status:
+            if body.status == "on_leave":
+                db.add(OperatorLog(operator_id=o.id, kind="leave", detail="Marked on leave"))
+            elif old == "on_leave":
+                db.add(OperatorLog(operator_id=o.id, kind="leave", detail=f"Returned from leave — now {body.status.replace('_', ' ')}"))
+        db.commit(); return operator_summary(db, o)
+    finally:
+        db.close()
 
 @app.post("/api/machines/{mid}/status")
-def set_machine_status(mid: int, body: StatusIn):
+def set_machine_status(mid: int, body: StatusIn, u: User = Depends(require_staff)):
     """Manager marks machinery live availability: available | busy | maintenance (breakdown is set via breakdown reports)."""
     if body.status not in ("available", "busy", "maintenance"): raise HTTPException(400, "status must be available, busy or maintenance")
-    db = Session(); m = db.get(Machine, mid)
-    if not m: raise HTTPException(404, "machine not found")
-    m.status = body.status; db.commit(); out = d(m); db.close(); return out
+    db = Session()
+    try:
+        m = db.get(Machine, mid)
+        if not m: raise HTTPException(404, "machine not found")
+        m.status = body.status; db.commit(); return d(m)
+    finally:
+        db.close()
 
 @app.post("/api/machines/{mid}/service")
-def do_service(mid: int, body: ServiceIn):
-    db = Session(); m = db.get(Machine, mid)
-    if not m: raise HTTPException(404, "not found")
-    m.last_service_hours = m.hour_meter; db.commit(); out = d(m); db.close(); return out
+def do_service(mid: int, body: ServiceIn, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        m = db.get(Machine, mid)
+        if not m: raise HTTPException(404, "not found")
+        m.last_service_hours = m.hour_meter; db.commit(); return d(m)
+    finally:
+        db.close()
 
 @app.get("/api/invoices")
-def invoices():
-    db = Session(); rows = db.query(Invoice).order_by(Invoice.id.desc()).all()
-    out = []
-    for inv in rows:
-        f = db.get(Farmer, inv.farmer_id)
-        out.append(d(inv, farmer_name=f.name if f else "", village=f.village if f else "",
-                     balance=round(inv.amount - inv.paid, 2),
-                     status="paid" if inv.paid >= inv.amount else ("partial" if inv.paid else "unpaid")))
-    db.close(); return out
+def invoices(u: User = Depends(require_user)):
+    if u.role == "operator":
+        return []
+    db = Session()
+    try:
+        q = db.query(Invoice).order_by(Invoice.id.desc())
+        if u.role == "farmer":
+            q = q.filter(Invoice.farmer_id == u.farmer_id) if u.farmer_id else q.filter(Invoice.id == -1)
+        out = []
+        for inv in q.all():
+            f = db.get(Farmer, inv.farmer_id)
+            out.append(d(inv, farmer_name=f.name if f else "", village=f.village if f else "",
+                         balance=round(inv.amount - inv.paid, 2),
+                         status="paid" if inv.paid >= inv.amount else ("partial" if inv.paid else "unpaid")))
+        return out
+    finally:
+        db.close()
 @app.post("/api/payments")
-def pay(body: PaymentIn):
-    db = Session(); inv = db.get(Invoice, body.invoice_id)
-    if not inv: raise HTTPException(404, "invoice not found")
-    p = Payment(**body.model_dump()); db.add(p); inv.paid = round(inv.paid + body.amount, 2); db.commit(); db.refresh(p); out = d(p); db.close(); return out
+def pay(body: PaymentIn, u: User = Depends(require_staff)):
+    if body.amount <= 0: raise HTTPException(400, "Payment amount must be greater than zero")
+    db = Session()
+    try:
+        inv = db.get(Invoice, body.invoice_id)
+        if not inv: raise HTTPException(404, "invoice not found")
+        balance = round(inv.amount - inv.paid, 2)
+        if body.amount > balance + 0.01: raise HTTPException(400, f"Payment (₹{body.amount:,.0f}) exceeds remaining balance (₹{balance:,.0f})")
+        p = Payment(**body.model_dump()); db.add(p); inv.paid = round(inv.paid + body.amount, 2); db.commit(); db.refresh(p); return d(p)
+    finally:
+        db.close()
 @app.post("/api/invoices/{iid}/remind")
-def remind(iid: int):
-    db = Session(); inv = db.get(Invoice, iid)
-    if not inv: raise HTTPException(404, "not found")
-    inv.reminders += 1; f = db.get(Farmer, inv.farmer_id); db.commit()
-    out = {"hindi_sms": hindi_reminder(f, inv.amount - inv.paid, inv.id), "reminders": inv.reminders}; db.close(); return out
+def remind(iid: int, u: User = Depends(require_staff)):
+    db = Session()
+    try:
+        inv = db.get(Invoice, iid)
+        if not inv: raise HTTPException(404, "not found")
+        inv.reminders += 1; f = db.get(Farmer, inv.farmer_id); db.commit()
+        return {"hindi_sms": hindi_reminder(f, inv.amount - inv.paid, inv.id), "reminders": inv.reminders}
+    finally:
+        db.close()
 
 @app.get("/api/dashboard")
-def dashboard(period: str = "season"):
+def dashboard(period: str = "season", u: User = Depends(require_user)):
     """Owner view: income & running cost per machine, utilisation, dues by village, operator pay, subsidy."""
+    if u.role not in ("owner", "manager", "staff"):
+        return {"period": period, "total_income": 0, "machines": [], "dues_by_village": {},
+                "total_dues": 0, "operator_pay": [], "subsidy": None,
+                "pending_bookings": 0, "late_tools": 0, "share_summary": ""}
     db = Session()
     today = date.today()
     def since(rows, dt):
@@ -937,11 +1211,14 @@ def dashboard(period: str = "season"):
     total_income = 0.0; machine_rows = []
     for m in db.query(Machine).all():
         jobs = db.query(Job).join(Booking, Job.booking_id == Booking.id).filter(Booking.machine_id == m.id).all()
-        inc = sum(j.amount for j in jobs if since(jobs, j.created_at)[1])
-        hrs = sum(j.hours for j in jobs if since(jobs, j.created_at)[1])
-        diesel_cost = sum(x.litres * 95 for x in db.query(DieselLog).filter(DieselLog.machine_id == m.id).all() if since([], x.at)[1])
+        period_jobs = [j for j in jobs if since(jobs, j.created_at)[1]]
+        inc = sum(j.amount for j in period_jobs)
+        hrs = sum(j.hours for j in period_jobs)
+        period_diesel = [x for x in db.query(DieselLog).filter(DieselLog.machine_id == m.id).all() if since([], x.at)[1]]
+        diesel_litres = sum(x.litres for x in period_diesel)
+        diesel_cost = diesel_litres * 95
         machine_rows.append({"machine": m.name, "type": m.mtype, "income": round(inc, 2), "engine_hours": hrs,
-                             "utilisation_jobs": len(jobs), "diesel_litres": m.diesel_litres_total,
+                             "utilisation_jobs": len(period_jobs), "diesel_litres": round(diesel_litres, 2),
                              "running_cost_est": round(diesel_cost, 2), "net": round(inc - diesel_cost, 2),
                              "service_due": m.hour_meter - m.last_service_hours >= m.service_interval, "status": m.status})
         total_income += inc
@@ -963,7 +1240,7 @@ def dashboard(period: str = "season"):
            "total_dues": round(sum(dues_by_village.values()), 2), "operator_pay": operator_pay,
            "subsidy": d(sub, claim_amount=round(sub.asset_cost * sub.claim_pct / 100, 2)) if sub else None,
            "pending_bookings": db.query(Booking).filter(Booking.status == "pending").count(),
-           "late_tools": db.query(ToolIssue).filter(ToolIssue.returned_at.is_(None)).all().__len__(),
+           "late_tools": db.query(ToolIssue).filter(ToolIssue.returned_at.is_(None), ToolIssue.expected_return < today.isoformat()).count(),
            "share_summary": ""}
     out["share_summary"] = (f"Dharti Agri Rentals ({period}): income ₹{out['total_income']:,.0f}, "
                             f"dues ₹{out['total_dues']:,.0f} across {len(dues_by_village)} villages, "
@@ -1036,7 +1313,7 @@ MACHINE_CSV_NUMERIC = ["income", "engine_hours", "diesel_litres", "running_cost_
 MACHINE_CSV_TEXT = ["machine", "type", "status"]
 
 @app.get("/api/dashboard/export.csv")
-def export_machines_csv(period: str = "season"):
+def export_machines_csv(period: str = "season", u: User = Depends(require_staff)):
     """Machine P&L as CSV, built with pandas.
 
     Data curation before writing (lossless round-trip): text cells are
@@ -1046,10 +1323,11 @@ def export_machines_csv(period: str = "season"):
     (e.g. "Combine Harvester CH1 (new, subsidised)") instead of shifting
     columns, which the old hand-joined frontend CSV did.
     """
-    rows = dashboard(period)["machines"]
+    rows = dashboard(period, u)["machines"]
     df = pd.DataFrame(rows, columns=MACHINE_CSV_COLUMNS)
     for col in MACHINE_CSV_TEXT:
         df[col] = df[col].fillna("").astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
+        df[col] = df[col].map(lambda v: f"'{v}" if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v)
     for col in MACHINE_CSV_NUMERIC:
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).round(2)
     df["utilisation_jobs"] = pd.to_numeric(df["utilisation_jobs"], errors="coerce").fillna(0).astype(int)

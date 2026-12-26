@@ -23,7 +23,9 @@
       const r = await fetch(`/api/dashboard/export.csv?period=${period}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (!r.ok) throw new Error(`CSV export failed (${r.status})`);
       const blob = await r.blob();
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dharti-machines-${period}.csv`; a.click();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `dharti-machines-${period}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       note = 'Machine CSV exported ✓';
     } catch (e: any) { errNote = e.message; }
   }

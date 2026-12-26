@@ -280,7 +280,7 @@
 
   {#if tab === 'bookings'}
     <div class="grid cols2">
-      <form class="card" onsubmit={(e)=>{e.preventDefault(); act(()=>api.post('/api/bookings',{...nb, booking_id:undefined}),'Booking request saved (no request lost — even a missed call). Hindi confirmation:');}}>
+      <form class="card" onsubmit={(e)=>{e.preventDefault(); act(()=>api.post('/api/bookings',{...nb, field_id: Number(nb.field_id) || null, booking_id:undefined}),'Booking request saved (no request lost — even a missed call). Hindi confirmation:');}}>
         <h3 style="margin-top:0">New booking request</h3>
         <label>Source</label><select bind:value={nb.source}><option value="call">Phone call</option><option value="missed_call">Missed call</option><option value="whatsapp">WhatsApp voice note</option><option value="walkin">Walk-in</option></select>
         <label>Farmer</label><select bind:value={nb.farmer_id} required><option value={0}>— select farmer —</option>{#each farmers as f}<option value={f.id}>{f.name} · {f.village}{f.group_discount_pct?` · group −${f.group_discount_pct}%`:''}</option>{/each}</select>
