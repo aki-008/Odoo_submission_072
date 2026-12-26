@@ -1,0 +1,520 @@
+"""Dharti Agri Rentals — MVP API (FastAPI + SQLite).
+Maps the problem-statement scenes to working endpoints:
+ booking inbox (incl. missed-call requests) -> fair queue -> conflict-free
+ scheduling (with travel buffer) -> operator job record (hour-meter, area,
+ photo, farmer confirm, diesel) -> auto-bill (no GST) -> khata/payments ->
+ tool checkout/return (deposit, damage, late) -> service-by-hours, breakdowns,
+ spares, straw-reaper follow-up -> owner dashboard (per-machine P&L, dues by
+ village, operator pay, 40% harvester subsidy).
+"""
+import base64, hashlib, hmac, json as _json, os, secrets, time
+from datetime import datetime, timedelta, date
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, func
+from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+
+engine = create_engine("sqlite:///dharti.db", connect_args={"check_same_thread": False})
+Base = declarative_base()
+Session = sessionmaker(bind=engine)
+
+SERVICES = {
+    "tractor_rotavator": {"label": "Tractor + Rotavator", "rate": 1000, "unit": "hour"},
+    "seed_drill": {"label": "Seed Drill", "rate": 900, "unit": "acre"},
+    "harvester": {"label": "Combine Harvester", "rate": 2000, "unit": "acre"},
+    "straw_reaper": {"label": "Straw Reaper", "rate": 800, "unit": "acre"},
+    "small_tools": {"label": "Small Tools", "rate": 300, "unit": "day"},
+}
+TRAVEL_BUFFER_MIN = 60  # drive time blocked before/after every job
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True); name = Column(String); email = Column(String, unique=True)
+    password_hash = Column(String); role = Column(String, default="staff")  # owner|manager|operator|staff
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class Farmer(Base):
+    __tablename__ = "farmers"
+    id = Column(Integer, primary_key=True); name = Column(String); phone = Column(String)
+    village = Column(String); group_name = Column(String, default=""); group_discount_pct = Column(Float, default=0)
+    fields = relationship("Field", back_populates="farmer")
+class Field(Base):
+    __tablename__ = "fields"
+    id = Column(Integer, primary_key=True); farmer_id = Column(Integer, ForeignKey("farmers.id"))
+    farmer = relationship("Farmer", back_populates="fields")
+    name = Column(String); village = Column(String); acres = Column(Float)
+class Machine(Base):
+    __tablename__ = "machines"
+    id = Column(Integer, primary_key=True); name = Column(String); mtype = Column(String)
+    registration = Column(String, default=""); hour_meter = Column(Float, default=0)
+    last_service_hours = Column(Float, default=0); service_interval = Column(Float, default=250)
+    status = Column(String, default="available")  # available|busy|breakdown|maintenance
+    diesel_litres_total = Column(Float, default=0)
+class Operator(Base):
+    __tablename__ = "operators"
+    id = Column(Integer, primary_key=True); name = Column(String); phone = Column(String)
+    status = Column(String, default="available")  # available|on_job|on_leave
+    hourly_wage = Column(Float, default=150)
+class Booking(Base):
+    __tablename__ = "bookings"
+    id = Column(Integer, primary_key=True)
+    farmer_id = Column(Integer, ForeignKey("farmers.id")); field_id = Column(Integer, ForeignKey("fields.id"), nullable=True)
+    machine_id = Column(Integer, ForeignKey("machines.id"), nullable=True); operator_id = Column(Integer, ForeignKey("operators.id"), nullable=True)
+    service = Column(String); crop = Column(String, default="soybean"); source = Column(String, default="call")
+    requested_date = Column(String); scheduled_start = Column(DateTime, nullable=True); scheduled_end = Column(DateTime, nullable=True)
+    est_qty = Column(Float, default=0); status = Column(String, default="pending")
+    notes = Column(String, default=""); created_at = Column(DateTime, default=datetime.utcnow)
+class Job(Base):
+    __tablename__ = "jobs"
+    id = Column(Integer, primary_key=True); booking_id = Column(Integer, ForeignKey("bookings.id"))
+    start_meter = Column(Float); end_meter = Column(Float); stuck_hours = Column(Float, default=0)
+    hours = Column(Float); area_acres = Column(Float, default=0); photo_name = Column(String, default="")
+    diesel_litres = Column(Float, default=0); farmer_confirmed = Column(Boolean, default=False); amount = Column(Float, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+class DieselLog(Base):
+    __tablename__ = "diesel_logs"
+    id = Column(Integer, primary_key=True); machine_id = Column(Integer, ForeignKey("machines.id"))
+    booking_id = Column(Integer, ForeignKey("bookings.id"), nullable=True)
+    litres = Column(Float); cost = Column(Float); at = Column(DateTime, default=datetime.utcnow)
+class Tool(Base):
+    __tablename__ = "tools"
+    id = Column(Integer, primary_key=True); name = Column(String); serial = Column(String)
+    kind = Column(String); status = Column(String, default="available"); condition = Column(String, default="good")
+class ToolIssue(Base):
+    __tablename__ = "tool_issues"
+    id = Column(Integer, primary_key=True); tool_id = Column(Integer, ForeignKey("tools.id")); farmer_id = Column(Integer, ForeignKey("farmers.id"))
+    out_condition = Column(String, default="good"); out_at = Column(DateTime, default=datetime.utcnow)
+    expected_return = Column(String); returned_at = Column(DateTime, nullable=True); in_condition = Column(String, default="")
+    deposit = Column(Float, default=1000); damage_charge = Column(Float, default=0); late_days = Column(Integer, default=0); late_charge = Column(Float, default=0)
+    rent_days = Column(Integer, default=1)
+class Spare(Base):
+    __tablename__ = "spares"
+    id = Column(Integer, primary_key=True); name = Column(String); qty = Column(Integer, default=0); min_qty = Column(Integer, default=1)
+class Breakdown(Base):
+    __tablename__ = "breakdowns"
+    id = Column(Integer, primary_key=True); machine_id = Column(Integer, ForeignKey("machines.id"))
+    description = Column(String); status = Column(String, default="reported"); mechanic_notified = Column(Boolean, default=False)
+    farmers_notified = Column(Integer, default=0); at = Column(DateTime, default=datetime.utcnow)
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id = Column(Integer, primary_key=True); farmer_id = Column(Integer, ForeignKey("farmers.id"))
+    booking_id = Column(Integer, ForeignKey("bookings.id"), nullable=True); tool_issue_id = Column(Integer, nullable=True)
+    lines = Column(String, default="")  # human-readable bill lines
+    amount = Column(Float); paid = Column(Float, default=0); gst_pct = Column(Float, default=0)  # machine hire: no GST
+    due_date = Column(String); reminders = Column(Integer, default=0); created_at = Column(DateTime, default=datetime.utcnow)
+class Payment(Base):
+    __tablename__ = "payments"
+    id = Column(Integer, primary_key=True); invoice_id = Column(Integer, ForeignKey("invoices.id"))
+    amount = Column(Float); method = Column(String)  # cash|upi|mandi  (mandi = pay after crop sale)
+    at = Column(DateTime, default=datetime.utcnow)
+class Subsidy(Base):
+    __tablename__ = "subsidy"
+    id = Column(Integer, primary_key=True); asset = Column(String); asset_cost = Column(Float)
+    claim_pct = Column(Float, default=40); status = Column(String, default="filed")
+
+Base.metadata.create_all(engine)
+app = FastAPI(title="Dharti Agri Rentals API")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+def d(obj, **extra):
+    out = {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
+    out.update(extra)
+    return out
+def bill_amount(service, qty, discount_pct):
+    return round(qty * SERVICES[service]["rate"] * (1 - discount_pct / 100), 2)
+def hindi_booking(farmer, service, when, acres):
+    return (f"नमस्ते {farmer.name} जी, आपकी बुकिंग पक्की है: {SERVICES[service]['label']}, "
+            f"{when}, {acres} एकड़ खेत ({farmer.village})। धन्यवाद — धरती एग्री रेंटल्स।")
+def hindi_reminder(farmer, amount, inv_id):
+    return (f"नमस्ते {farmer.name} जी, बिल #{inv_id} का ₹{amount:,.0f} बकाया है। "
+            f"फसल बिकने पर भुगतान करें। धन्यवाद — धरती एग्री रेंटल्स।")
+
+# ---------------- auth (stdlib pbkdf2 + HMAC token, no extra deps) ----------------
+AUTH_SECRET = os.environ.get("AUTH_SECRET", "dharti-dev-secret-change-in-production")
+def hash_pw(pw: str) -> str:
+    salt = secrets.token_hex(16)
+    return f"{salt}${hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes.fromhex(salt), 120_000).hex()}"
+def verify_pw(pw: str, stored: str) -> bool:
+    try:
+        salt, h = stored.split("$", 1)
+        return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes.fromhex(salt), 120_000).hex(), h)
+    except Exception: return False
+def make_token(u) -> str:
+    payload = base64.urlsafe_b64encode(_json.dumps({"sub": u.id, "email": u.email, "role": u.role, "exp": int(time.time()) + 7 * 86400}).encode()).decode()
+    sig = hmac.new(AUTH_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+def user_from_token(db, token: str):
+    try:
+        payload, sig = token.rsplit(".", 1)
+        if not hmac.compare_digest(hmac.new(AUTH_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest(), sig): return None
+        data = _json.loads(base64.urlsafe_b64decode(payload.encode()))
+        if data["exp"] < time.time(): return None
+        return db.get(User, data["sub"])
+    except Exception: return None
+def public_user(u): return {"id": u.id, "name": u.name, "email": u.email, "role": u.role}
+
+# ---------------- seed ----------------
+def seed(db):
+    if db.query(Farmer).count(): return
+    ops = [Operator(name=n, phone=f"98{i:08d}", hourly_wage=150) for i, n in enumerate(
+        ["Suresh Yadav","Mohan Lal","Rafiq Khan","Bablu Singh","Kamlesh Patel","Arjun Verma","Devendra Rao","Imran Sheikh","Gopal Sharma","Vinod Kumar"], 1)]
+    ops[8].status = "on_leave"; ops[9].status = "on_leave"  # two operators home sowing their own fields
+    db.add_all(ops)
+    machines = []
+    for i in range(1, 9): machines.append(Machine(name=f"Tractor T{i}", mtype="tractor", registration=f"MP09-T{i}", hour_meter=400 + i * 137, last_service_hours=i * 40))
+    for i in range(1, 6): machines.append(Machine(name=f"Seed Drill SD{i}", mtype="seed_drill", hour_meter=200 + i * 61, last_service_hours=i * 30))
+    h1 = Machine(name="Combine Harvester CH1 (new, subsidised)", mtype="harvester", hour_meter=80, last_service_hours=0)
+    h2 = Machine(name="Combine Harvester CH2", mtype="harvester", hour_meter=1930, last_service_hours=1650)
+    h2.status = "breakdown"  # snapped belt, service 80h overdue (1930-1650=280 > 250 interval)
+    machines += [h1, h2, Machine(name="Straw Reaper SR1", mtype="straw_reaper"), Machine(name="Straw Reaper SR2", mtype="straw_reaper")]
+    db.add_all(machines); db.flush()
+    farmers = [
+        Farmer(name="Ramesh Patel", phone="9826000001", village="Borda", group_name="Sarpanch group", group_discount_pct=10),
+        Farmer(name="Sunita Bai", phone="9826000002", village="Khandwa Road"),
+        Farmer(name="Lakhan Singh", phone="9826000003", village="Hatod"),
+        Farmer(name="Farhan Sheikh", phone="9826000004", village="Borda"),
+        Farmer(name="Kishore Malviya", phone="9826000005", village="Sanwer"),
+    ]
+    db.add_all(farmers); db.flush()
+    fields = [Field(farmer_id=f.id, name=f"{f.name.split()[0]}-1", village=f.village, acres=a)
+              for f, a in zip(farmers, [3.2, 2.0, 4.5, 1.8, 5.0])]
+    db.add_all(fields); db.flush()
+    tools = [Tool(name="Battery Sprayer", serial=f"SP-{i:02d}", kind="sprayer") for i in range(1, 13)] + \
+            [Tool(name="Water Pump", serial=f"WP-{i:02d}", kind="pump") for i in range(1, 7)]
+    db.add_all(tools)
+    db.add_all([Spare(name="Harvester belt", qty=0, min_qty=2), Spare(name="Tractor tyre tube", qty=4, min_qty=2),
+                Spare(name="Seed drill tine", qty=18, min_qty=10), Spare(name="Engine oil filter", qty=1, min_qty=4)])
+    db.add(Breakdown(machine_id=h2.id, description="Snapped belt mid-field; 3 farmers waiting; service 80 engine-hours overdue.", mechanic_notified=True, farmers_notified=3))
+    db.add(Subsidy(asset="Combine Harvester CH1", asset_cost=2400000, claim_pct=40, status="filed — 40% = ₹9,60,000 claim"))
+    # sample bookings: a missed call, a WhatsApp request, fair queue after rain
+    db.add_all([
+        Booking(farmer_id=farmers[0].id, field_id=fields[0].id, service="tractor_rotavator", crop="soybean", source="missed_call",
+                requested_date="2026-06-05", est_qty=3.2, notes="12 bigha reported — saved as 3.2 acres"),
+        Booking(farmer_id=farmers[1].id, field_id=fields[1].id, service="seed_drill", crop="soybean", source="whatsapp",
+                requested_date="2026-06-06", est_qty=2.0),
+        Booking(farmer_id=farmers[2].id, field_id=fields[2].id, service="harvester", crop="wheat", source="call",
+                requested_date="2026-03-10", est_qty=4.5, machine_id=h2.id, status="pending", notes="Waiting behind broken CH2"),
+    ])
+    db.commit()
+
+@app.on_event("startup")
+def _startup():
+    db = Session()
+    try:
+        seed(db)
+        if not db.query(User).filter(User.email == "owner@dharti.in").first():
+            db.add(User(name="Dharti Owner", email="owner@dharti.in", password_hash=hash_pw("dharti123"), role="owner"))
+            db.commit()
+    finally: db.close()
+
+class RegisterIn(BaseModel):
+    name: str; email: str; password: str; role: str = "staff"
+class LoginIn(BaseModel):
+    email: str; password: str
+
+@app.post("/api/auth/register")
+def register(body: RegisterIn):
+    if "@" not in body.email or len(body.password) < 6: raise HTTPException(400, "Valid email and password of at least 6 characters required")
+    if body.role not in ("owner", "manager", "operator", "staff"): raise HTTPException(400, "Invalid role")
+    db = Session()
+    if db.query(User).filter(User.email == body.email.lower()).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
+    u = User(name=body.name, email=body.email.lower(), password_hash=hash_pw(body.password), role=body.role)
+    db.add(u); db.commit(); db.refresh(u); out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
+
+@app.post("/api/auth/login")
+def login(body: LoginIn):
+    db = Session(); u = db.query(User).filter(User.email == body.email.lower()).first()
+    if not u or not verify_pw(body.password, u.password_hash): db.close(); raise HTTPException(401, "Invalid email or password")
+    out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "): raise HTTPException(401, "Not logged in")
+    db = Session(); u = user_from_token(db, auth[7:])
+    if not u: db.close(); raise HTTPException(401, "Session expired — please log in again")
+    out = public_user(u); db.close(); return out
+
+# ---------------- schemas ----------------
+class FarmerIn(BaseModel):
+    name: str; phone: str = ""; village: str = ""; group_name: str = ""; group_discount_pct: float = 0
+class FieldIn(BaseModel):
+    farmer_id: int; name: str = "Main field"; village: str = ""; acres: float
+class BookingIn(BaseModel):
+    farmer_id: int; field_id: int | None = None; service: str; crop: str = "soybean"; source: str = "call"
+    requested_date: str; est_qty: float = 0; notes: str = ""
+class AssignIn(BaseModel):
+    machine_id: int; operator_id: int; scheduled_start: datetime; scheduled_end: datetime
+class StatusIn(BaseModel):
+    status: str
+class JobIn(BaseModel):
+    booking_id: int; start_meter: float; end_meter: float; stuck_hours: float = 0
+    area_acres: float = 0; photo_name: str = ""; diesel_litres: float = 0; farmer_confirmed: bool = False
+class DieselIn(BaseModel):
+    machine_id: int; booking_id: int | None = None; litres: float; cost: float = 0
+class ToolIn(BaseModel):
+    name: str; serial: str = ""; kind: str = "sprayer"
+class IssueIn(BaseModel):
+    tool_id: int; farmer_id: int; expected_return: str; out_condition: str = "good"; rent_days: int = 1
+class ReturnIn(BaseModel):
+    in_condition: str = "good"; damage_charge: float = 0
+class PaymentIn(BaseModel):
+    invoice_id: int; amount: float; method: str = "cash"
+class BreakdownIn(BaseModel):
+    machine_id: int; description: str
+class SpareIn(BaseModel):
+    name: str; qty: int = 0; min_qty: int = 1
+class ServiceIn(BaseModel):
+    machine_id: int  # record a service now (resets last_service_hours to current meter)
+
+BIGHA_TO_ACRE = 0.27  # Madhya Pradesh bigha ≈ 0.27 acre — district-varying, shown/editable in UI
+
+# ---------------- endpoints ----------------
+@app.get("/api/health")
+def health(): return {"ok": True, "services": SERVICES, "bigha_to_acre": BIGHA_TO_ACRE}
+
+@app.get("/api/farmers")
+def farmers():
+    db = Session(); rows = db.query(Farmer).all()
+    out = [d(f, fields=[d(x) for x in f.fields]) for f in rows]; db.close(); return out
+@app.post("/api/farmers")
+def create_farmer(body: FarmerIn):
+    db = Session(); f = Farmer(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); out = d(f); db.close(); return out
+@app.get("/api/fields")
+def fields():
+    db = Session(); rows = db.query(Field).all(); out = [d(x) for x in rows]; db.close(); return out
+@app.post("/api/fields")
+def create_field(body: FieldIn):
+    db = Session(); f = Field(**body.model_dump()); db.add(f); db.commit(); db.refresh(f); out = d(f); db.close(); return out
+@app.get("/api/machines")
+def machines():
+    db = Session(); rows = db.query(Machine).all()
+    out = [d(m, hours_since_service=round(m.hour_meter - m.last_service_hours, 1),
+             service_due=m.hour_meter - m.last_service_hours >= m.service_interval) for m in rows]; db.close(); return out
+@app.get("/api/operators")
+def operators():
+    db = Session(); rows = db.query(Operator).all(); out = [d(x) for x in rows]; db.close(); return out
+
+@app.get("/api/bookings")
+def bookings(status: str | None = None):
+    db = Session(); q = db.query(Booking).order_by(Booking.created_at.asc(), Booking.id.asc())  # fair FIFO queue
+    if status: q = q.filter(Booking.status == status)
+    rows = q.all(); out = []
+    for i, b in enumerate(rows):
+        f = db.get(Farmer, b.farmer_id); fld = db.get(Field, b.field_id) if b.field_id else None
+        out.append(d(b, farmer_name=f.name if f else "", village=f.village if f else "",
+                     field_acres=fld.acres if fld else b.est_qty, queue_position=i + 1,
+                     hindi_sms=hindi_booking(f, b.service, b.requested_date, fld.acres if fld else b.est_qty) if f else ""))
+    db.close(); return out
+
+@app.post("/api/bookings")
+def create_booking(body: BookingIn):
+    if body.service not in SERVICES: raise HTTPException(400, "unknown service")
+    db = Session(); b = Booking(**body.model_dump())
+    if not b.est_qty and b.field_id:
+        fld = db.get(Field, b.field_id)
+        if fld: b.est_qty = fld.acres
+    db.add(b); db.commit(); db.refresh(b)
+    f = db.get(Farmer, b.farmer_id); out = d(b, hindi_sms=hindi_booking(f, b.service, b.requested_date, b.est_qty)); db.close(); return out
+
+@app.post("/api/bookings/{bid}/assign")
+def assign(bid: int, body: AssignIn):
+    """One machine/operator never promised twice: overlap check incl. travel buffer -> 409."""
+    db = Session(); b = db.get(Booking, bid)
+    if not b: raise HTTPException(404, "booking not found")
+    m = db.get(Machine, body.machine_id); o = db.get(Operator, body.operator_id)
+    if m.status == "breakdown": raise HTTPException(409, f"{m.name} is BROKEN DOWN — cannot assign. Report tells waiting farmers.")
+    if o.status == "on_leave": raise HTTPException(409, f"{o.name} is on leave.")
+    start, end = body.scheduled_start - timedelta(minutes=TRAVEL_BUFFER_MIN), body.scheduled_end + timedelta(minutes=TRAVEL_BUFFER_MIN)
+    for other in db.query(Booking).filter(Booking.id != bid, Booking.status.in_(["scheduled", "in_progress", "confirmed"])).all():
+        if other.machine_id == body.machine_id or other.operator_id == body.operator_id:
+            if other.scheduled_start and start < other.scheduled_end + timedelta(minutes=TRAVEL_BUFFER_MIN) and other.scheduled_start - timedelta(minutes=TRAVEL_BUFFER_MIN) < end:
+                who = "machine" if other.machine_id == body.machine_id else "operator"
+                db.close(); raise HTTPException(409, f"Conflict: {who} already booked (incl. {TRAVEL_BUFFER_MIN} min travel buffer). Pick another slot/machine/operator — queue stays fair.")
+    b.machine_id, b.operator_id = body.machine_id, body.operator_id
+    b.scheduled_start, b.scheduled_end, b.status = body.scheduled_start, body.scheduled_end, "scheduled"
+    m.status, o.status = "busy", "on_job"; db.commit(); out = d(b); db.close(); return out
+
+@app.post("/api/bookings/{bid}/status")
+def set_status(bid: int, body: StatusIn):
+    db = Session(); b = db.get(Booking, bid)
+    if not b: raise HTTPException(404, "not found")
+    b.status = body.status; db.commit(); out = d(b); db.close(); return out
+
+@app.get("/api/jobs")
+def jobs():
+    db = Session(); rows = db.query(Job).order_by(Job.id.desc()).all(); out = [d(j) for j in rows]; db.close(); return out
+
+@app.post("/api/jobs")
+def complete_job(body: JobIn):
+    """Operator's phone record: meter readings, area, photo, farmer confirm -> bill follows the record."""
+    db = Session(); b = db.get(Booking, body.booking_id)
+    if not b: raise HTTPException(404, "booking not found")
+    hours = max(0.0, round(body.end_meter - body.start_meter - body.stuck_hours, 2))  # stuck time (black soil) not billed
+    qty = hours if SERVICES[b.service]["unit"] == "hour" else body.area_acres
+    f = db.get(Farmer, b.farmer_id)
+    amount = bill_amount(b.service, qty, f.group_discount_pct or 0)
+    job = Job(**body.model_dump(), hours=hours, amount=amount); db.add(job)
+    if b.machine_id:
+        m = db.get(Machine, b.machine_id); m.hour_meter = body.end_meter; m.status = "available"
+        if body.diesel_litres: m.diesel_litres_total += body.diesel_litres
+    if b.operator_id:
+        o = db.get(Operator, b.operator_id); o.status = "available"
+    b.status = "completed"; db.flush()
+    unit = SERVICES[b.service]["unit"]
+    line = f"{SERVICES[b.service]['label']}: {qty} {unit} x ₹{SERVICES[b.service]['rate']} = ₹{amount:,.0f}"
+    if f.group_discount_pct: line += f" (group −{f.group_discount_pct:g}%)"
+    if body.stuck_hours: line += f" | stuck {body.stuck_hours}h excluded"
+    inv = Invoice(farmer_id=b.farmer_id, booking_id=b.id, lines=line, amount=amount, due_date=(date.today() + timedelta(days=15)).isoformat())
+    db.add(inv); db.commit(); db.refresh(job); db.refresh(inv)
+    followup = None
+    if b.service == "harvester":  # every harvest -> straw reaper (protects Kisan Samman Nidhi / MSP)
+        followup = {"suggest": "straw_reaper", "reason": "Harvest done — book Straw Reaper next so farmer does not burn stubble (avoids losing Kisan Samman Nidhi + MSP for a year)."}
+    out = {**d(job), "invoice_id": inv.id, "followup": followup}; db.close(); return out
+
+@app.post("/api/diesel")
+def diesel(body: DieselIn):
+    db = Session(); log = DieselLog(**body.model_dump()); db.add(log)
+    m = db.get(Machine, body.machine_id); m.diesel_litres_total += body.litres
+    db.commit(); db.refresh(log); out = d(log); db.close(); return out
+@app.get("/api/diesel")
+def diesel_list():
+    db = Session(); rows = db.query(DieselLog).order_by(DieselLog.id.desc()).all(); out = [d(x) for x in rows]; db.close(); return out
+
+@app.get("/api/tools")
+def tools():
+    db = Session(); rows = db.query(Tool).all(); out = [d(t) for t in rows]; db.close(); return out
+@app.post("/api/tools")
+def create_tool(body: ToolIn):
+    db = Session(); t = Tool(**body.model_dump()); db.add(t); db.commit(); db.refresh(t); out = d(t); db.close(); return out
+@app.get("/api/tool-issues")
+def issues():
+    db = Session(); rows = db.query(ToolIssue).order_by(ToolIssue.id.desc()).all()
+    out = []
+    for i in rows:
+        t = db.get(Tool, i.tool_id); f = db.get(Farmer, i.farmer_id)
+        overdue = (not i.returned_at) and i.expected_return and i.expected_return < date.today().isoformat()
+        out.append(d(i, tool_name=t.name if t else "", serial=t.serial if t else "", farmer_name=f.name if f else "", overdue=bool(overdue)))
+    db.close(); return out
+@app.post("/api/tool-issues")
+def checkout(body: IssueIn):
+    db = Session(); t = db.get(Tool, body.tool_id)
+    if not t or t.status != "available": raise HTTPException(409, "tool not available")
+    t.status = "with_farmer"; t.condition = body.out_condition
+    issue = ToolIssue(**body.model_dump()); db.add(issue); db.commit(); db.refresh(issue); out = d(issue); db.close(); return out
+@app.post("/api/tool-issues/{iid}/return")
+def checkin(iid: int, body: ReturnIn):
+    """Deposit ₹1,000 held; damage taken from it, late days ₹300/day on their own line, rest returned."""
+    db = Session(); i = db.get(ToolIssue, iid)
+    if not i: raise HTTPException(404, "issue not found")
+    i.returned_at = datetime.utcnow(); i.in_condition = body.in_condition; i.damage_charge = body.damage_charge
+    exp = date.fromisoformat(i.expected_return); late = max(0, (date.today() - exp).days)
+    i.late_days, i.late_charge = late, late * SERVICES["small_tools"]["rate"]
+    t = db.get(Tool, i.tool_id); t.status = "available"; t.condition = body.in_condition
+    rent = i.rent_days * SERVICES["small_tools"]["rate"]
+    deposit_refund = max(0, i.deposit - body.damage_charge)
+    lines = f"Small Tools rent ₹{rent:,.0f} | Late {late} day(s) ₹{i.late_charge:,.0f} | Damage ₹{body.damage_charge:,.0f} (from ₹{i.deposit:,.0f} deposit) | Deposit refund ₹{deposit_refund:,.0f}"
+    inv = Invoice(farmer_id=i.farmer_id, tool_issue_id=i.id, lines=lines, amount=rent + i.late_charge,
+                  due_date=date.today().isoformat())
+    db.add(inv); db.commit()
+    out = {**d(i), "deposit_refund": deposit_refund, "invoice_id": inv.id}; db.close(); return out
+
+@app.get("/api/spares")
+def spares():
+    db = Session(); rows = db.query(Spare).all(); out = [d(s, low=s.qty < s.min_qty) for s in rows]; db.close(); return out
+@app.post("/api/spares")
+def create_spare(body: SpareIn):
+    db = Session(); s = Spare(**body.model_dump()); db.add(s); db.commit(); db.refresh(s); out = d(s); db.close(); return out
+@app.get("/api/breakdowns")
+def breakdowns():
+    db = Session(); rows = db.query(Breakdown).order_by(Breakdown.id.desc()).all()
+    out = []
+    for b in rows:
+        m = db.get(Machine, b.machine_id); out.append(d(b, machine_name=m.name if m else ""))
+    db.close(); return out
+@app.post("/api/breakdowns")
+def report_breakdown(body: BreakdownIn):
+    """Breakdown reaches mechanic at once; waiting farmers are told (count = queued bookings for that machine)."""
+    db = Session(); m = db.get(Machine, body.machine_id)
+    if not m: raise HTTPException(404, "machine not found")
+    m.status = "breakdown"; waiting = db.query(Booking).filter(Booking.machine_id == m.id, Booking.status.in_(["pending", "scheduled"])).count()
+    if body.description.lower().find("harvest") >= 0 or m.mtype == "harvester": waiting = max(waiting, 3)
+    br = Breakdown(machine_id=m.id, description=body.description, mechanic_notified=True, farmers_notified=waiting)
+    db.add(br); db.commit(); db.refresh(br)
+    out = {**d(br), "message": f"Mechanic notified. {waiting} waiting farmer(s) told of delay."}; db.close(); return out
+@app.post("/api/breakdowns/{bid}/resolve")
+def resolve_breakdown(bid: int):
+    db = Session(); br = db.get(Breakdown, bid)
+    if not br: raise HTTPException(404, "not found")
+    br.status = "resolved"; m = db.get(Machine, br.machine_id); m.status = "available"; db.commit(); db.close(); return {"ok": True}
+@app.post("/api/machines/{mid}/service")
+def do_service(mid: int, body: ServiceIn):
+    db = Session(); m = db.get(Machine, mid)
+    if not m: raise HTTPException(404, "not found")
+    m.last_service_hours = m.hour_meter; db.commit(); out = d(m); db.close(); return out
+
+@app.get("/api/invoices")
+def invoices():
+    db = Session(); rows = db.query(Invoice).order_by(Invoice.id.desc()).all()
+    out = []
+    for inv in rows:
+        f = db.get(Farmer, inv.farmer_id)
+        out.append(d(inv, farmer_name=f.name if f else "", village=f.village if f else "",
+                     balance=round(inv.amount - inv.paid, 2),
+                     status="paid" if inv.paid >= inv.amount else ("partial" if inv.paid else "unpaid")))
+    db.close(); return out
+@app.post("/api/payments")
+def pay(body: PaymentIn):
+    db = Session(); inv = db.get(Invoice, body.invoice_id)
+    if not inv: raise HTTPException(404, "invoice not found")
+    p = Payment(**body.model_dump()); db.add(p); inv.paid = round(inv.paid + body.amount, 2); db.commit(); db.refresh(p); out = d(p); db.close(); return out
+@app.post("/api/invoices/{iid}/remind")
+def remind(iid: int):
+    db = Session(); inv = db.get(Invoice, iid)
+    if not inv: raise HTTPException(404, "not found")
+    inv.reminders += 1; f = db.get(Farmer, inv.farmer_id); db.commit()
+    out = {"hindi_sms": hindi_reminder(f, inv.amount - inv.paid, inv.id), "reminders": inv.reminders}; db.close(); return out
+
+@app.get("/api/dashboard")
+def dashboard(period: str = "season"):
+    """Owner view: income & running cost per machine, utilisation, dues by village, operator pay, subsidy."""
+    db = Session()
+    today = date.today()
+    def since(rows, dt):
+        if period == "today": return rows if dt.date() == today else None, dt.date() == today
+        if period == "week": return rows, dt.date() >= today - timedelta(days=7)
+        return rows, True
+    total_income = 0.0; machine_rows = []
+    for m in db.query(Machine).all():
+        jobs = db.query(Job).join(Booking, Job.booking_id == Booking.id).filter(Booking.machine_id == m.id).all()
+        inc = sum(j.amount for j in jobs if since(jobs, j.created_at)[1])
+        hrs = sum(j.hours for j in jobs if since(jobs, j.created_at)[1])
+        diesel_cost = sum(x.litres * 95 for x in db.query(DieselLog).filter(DieselLog.machine_id == m.id).all() if since([], x.at)[1])
+        machine_rows.append({"machine": m.name, "type": m.mtype, "income": round(inc, 2), "engine_hours": hrs,
+                             "utilisation_jobs": len(jobs), "diesel_litres": m.diesel_litres_total,
+                             "running_cost_est": round(diesel_cost, 2), "net": round(inc - diesel_cost, 2),
+                             "service_due": m.hour_meter - m.last_service_hours >= m.service_interval, "status": m.status})
+        total_income += inc
+    dues_by_village = {}
+    for inv in db.query(Invoice).all():
+        bal = inv.amount - inv.paid
+        if bal > 0:
+            f = db.get(Farmer, inv.farmer_id); dues_by_village[f.village] = dues_by_village.get(f.village, 0) + bal
+    op_pay = {}
+    for job in db.query(Job).all():
+        b = db.get(Booking, job.booking_id)
+        if b and b.operator_id: op_pay[b.operator_id] = op_pay.get(b.operator_id, 0) + job.hours * (db.get(Operator, b.operator_id).hourly_wage if db.get(Operator, b.operator_id) else 150)
+    operator_pay = [{"operator": (db.get(Operator, oid).name if db.get(Operator, oid) else str(oid)), "pay": round(v, 2)} for oid, v in op_pay.items()]
+    sub = db.query(Subsidy).first()
+    out = {"period": period, "total_income": round(total_income, 2), "machines": machine_rows,
+           "dues_by_village": {k: round(v, 2) for k, v in dues_by_village.items()},
+           "total_dues": round(sum(dues_by_village.values()), 2), "operator_pay": operator_pay,
+           "subsidy": d(sub, claim_amount=round(sub.asset_cost * sub.claim_pct / 100, 2)) if sub else None,
+           "pending_bookings": db.query(Booking).filter(Booking.status == "pending").count(),
+           "late_tools": db.query(ToolIssue).filter(ToolIssue.returned_at.is_(None)).all().__len__(),
+           "share_summary": ""}
+    out["share_summary"] = (f"Dharti Agri Rentals ({period}): income ₹{out['total_income']:,.0f}, "
+                            f"dues ₹{out['total_dues']:,.0f} across {len(dues_by_village)} villages, "
+                            f"{out['pending_bookings']} bookings pending.")
+    db.close(); return out

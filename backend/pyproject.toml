@@ -1,0 +1,14 @@
+[project]
+name = "dharti-backend"
+version = "0.1.0"
+description = "Dharti Agri Rentals API (FastAPI + SQLite)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy",
+    "pydantic",
+]
+
+[tool.uv]
+package = false
