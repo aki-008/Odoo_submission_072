@@ -1,6 +1,34 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, inr } from './lib/api';
+  import Navbar from './lib/Navbar.svelte';
+  import LoginPage from './lib/LoginPage.svelte';
+  import Footer from './lib/Footer.svelte';
+  import type { AuthForm } from './lib/LoginPage.svelte';
+  import AgriculturalWatermark from './lib/AgriculturalWatermark.svelte';
+  import SeedlingLoader from './lib/SeedlingLoader.svelte';
+  import type { Lang } from './lib/Navbar.svelte';
+
+  let lang = $state<Lang>('en');
+  const copy = {
+    en: { eyebrow: 'Dharti Agri Rentals · Indore', heroTitle: 'From the first call to the last payment after harvest.', heroSub: 'The digital backbone for a farm machinery rental business that has outgrown phone calls and a khata — serving ~1,200 small farmers across 40 villages near Indore.', getStarted: 'Get started →', demo: '▶ Try demo account', featuresTitle: '🕒 A year at Dharti — solved', ratesTitle: '💰 Rental rates', book: 'Book now →', galleryTitle: '🚜 Machinery & crops at Dharti', gallerySub: 'Our fleet works your seasons — soybean in monsoon, wheat in winter, grain weighed and bagged at harvest.', gallery: [['/images/gallery-wheat.svg', 'Wheat crop', 'Golden wheat ready for the combine harvester.'], ['/images/gallery-rice-sacks.svg', 'Rice in sack bags', 'Harvested paddy, weighed and bagged for the mandi.'], ['/images/gallery-soybean.svg', 'Soybean crop', 'Monsoon soybean, drilled and tended by our fleet.'], ['/images/tractor-rotavator.svg', 'Tractors & machinery', 'Tractors, seed drills, harvesters, reapers and tools on rent.']],
+      problemsTitle: '⚠ How things run today', problems: [['📞 Bookings get forgotten', 'Calls, missed calls and WhatsApp voice notes — written nowhere, lost by evening.'], ['📖 Diary-only schedule', 'Machine availability lives in a diary only the manager can read.'], ['📐 Paper area & hours', 'Bigha or acres noted on paper — argued over at payment time.'], ['📕 Khata dues', 'Credit in a khata book, chased only after the crop is sold.'], ['📉 No machine-wise picture', 'No clear view of revenue per machine, anywhere — money lost, farmers kept waiting.']],
+      journeyTitle: '🧭 From first call to last payment after harvest', steps: [['Request reaches us', 'A call, missed call or WhatsApp voice note becomes a booking — no request lost. Farmer, village, field, crop and date captured once.'], ['Field saved once, in acres', 'Bigha converted once (it varies by district) and saved — a returning farmer never repeats it. Confirmation in simple Hindi on the farmer’s phone.'], ['Fair, conflict-free queue', 'First-come-first-served and visible to everyone. Assignment checks machine & operator overlap, including drive time between villages — one machine is never promised twice. Agreed group rates honoured.'], ['Job recorded on the phone', 'The operator logs start/end hour-meter, acres covered, a field photo and diesel against machine & job; stuck hours in wet black soil are excluded. The farmer confirms on screen — and the bill follows the record.'], ['One clear bill, paid your way', 'One itemised bill per farmer (no GST on machine hire) with reminders until paid — cash, UPI, or after the crop is sold at the mandi. The owner sees income, running cost, utilisation, dues by village, operator pay and the 40% harvester subsidy.']],
+      rolesTitle: '👥 One platform, four journeys', roles: [['👑', 'Owner', 'Revenue & running cost per machine, utilisation, farmer dues, operator pay and subsidy tracking — today, this week, this season.'], ['🗂️', 'Manager', 'Farmer & field records, booking inbox, fair queue, machine/operator availability, tool store, spares and engine-hour servicing.'], ['🚜', 'Operator', 'Assignments on the phone: hour-meter readings, acres, diesel, field photo and farmer confirmation — straight from the field.'], ['👨‍🌾', 'Farmer', 'Simple bilingual booking, fields saved once, booking status, clear bills and payment history — in Hindi or English.']],
+      introTitle: '🌾 Meet Dharti Agri Rentals', introText: 'Dharti hires out farm machines to small farmers who grow soybean in the monsoon and wheat in winter. Most farm a few acres and cannot afford a tractor — so they hire one. One platform now carries every booking, machine, job, bill and payment.',
+      whyTitle: '💚 Why choose Dharti', why: [['🌱 Made for small farms', 'Built for farmers with a few acres across 40 villages near Indore — soybean in monsoon, wheat in winter.'], ['📞 No request lost', 'Calls, missed calls and WhatsApp voice notes all become bookings, confirmed in simple Hindi.'], ['⚖️ Fair for every farmer', 'One visible queue, first-come-first-served — no jumping, and one machine never promised twice.'], ['🧾 Arguments removed', 'Fields saved once in acres, hours and acres on record, a photo and farmer confirmation — then one clear bill, with no GST on machine hire.']],
+      ctaTitle: 'Ready when the rains are?', ctaText: 'Book a machine, check the queue, or open your dashboard — start with the demo account, no sign-up needed.', ctaBtn: 'Get started →',
+      contactTitle: '📞 Contact Dharti Agri Rentals', contactSub: 'Questions about a booking, a machine or a bill? Reach the Dharti team — or start instantly with the demo account.', contacts: [['📍', 'Office', 'Indore, Madhya Pradesh'], ['📩', 'Email', 'owner@dharti.in'], ['🚜', 'Service area', '~1,200 farmers across 40 villages near Indore']] },
+    hi: { eyebrow: 'धर्ति एग्री रेंटल्स · इंदौर', heroTitle: 'पहली कॉल से फसल के बाद अंतिम भुगतान तक।', heroSub: 'फोन कॉल और खाता से आगे बढ़े कृषि मशीनरी किराया व्यवसाय की डिजिटल रीढ़ — इंदौर के निकट 40 गाँवों के ~1,200 छोटे किसानों की सेवा।', getStarted: 'शुरू करें →', demo: '▶ डेमो खाता आज़माएँ', featuresTitle: '🕒 धर्ति में एक वर्ष — समाधान', ratesTitle: '💰 किराया दरें', book: 'अभी बुक करें →', galleryTitle: '🚜 धर्ति में मशीनरी और फसलें', gallerySub: 'हमारी मशीनरी आपके मौसमों में काम करती है — मानसून में सोयाबीन, सर्दियों में गेहूँ, कटाई पर तौलकर बोरी में अनाज।', gallery: [['/images/gallery-wheat.svg', 'गेहूँ की फसल', 'कम्बाइन हार्वेस्टर के लिए तैयार सुनहरा गेहूँ।'], ['/images/gallery-rice-sacks.svg', 'बोरियों में चावल', 'कटी धान, तौलकर मंडी के लिए बोरी में पैक।'], ['/images/gallery-soybean.svg', 'सोयाबीन फसल', 'हमारी मशीनरी से बुवाई और देखभाल वाली मानसूनी सोयाबीन।'], ['/images/tractor-rotavator.svg', 'ट्रैक्टर और मशीनरी', 'किराए पर ट्रैक्टर, सीड ड्रिल, हार्वेस्टर, रीपर और औज़ार।']],
+      problemsTitle: '⚠ आज हालात कैसे हैं', problems: [['📞 बुकिंग भूल जाती है', 'कॉल, मिस्ड कॉल और व्हाट्सऐप वॉइस नोट — कहीं लिखे नहीं, शाम तक गुम।'], ['📖 डायरी में शेड्यूल', 'मशीन की उपलब्धता सिर्फ़ मैनेजर की डायरी में होती है।'], ['📐 काग़ज़ पर क्षेत्र और घंटे', 'बीघा या एकड़ काग़ज़ पर लिखा — भुगतान समय विवाद।'], ['📕 खाता उधारी', 'खाता किताब में उधारी, वसूली सिर्फ़ फ़सल बिकने के बाद।'], ['📉 मशीनवार तस्वीर नहीं', 'कहीं भी मशीनवार आय की स्पष्ट जानकारी नहीं — नुक़सान, और किसानों का इंतज़ार।']],
+      journeyTitle: '🧭 पहली कॉल से फ़सल के बाद अंतिम भुगतान तक', steps: [['अनुरोध हम तक पहुँचता है', 'कॉल, मिस्ड कॉल या व्हाट्सऐप वॉइस नोट बुकिंग बनता है — कोई अनुरोध नहीं खोता। किसान, गाँव, खेत, फ़सल और तारीख़ एक बार दर्ज।'], ['खेत एक बार, एकड़ में दर्ज', 'बीघा एक बार बदला जाता है (ज़िले अनुसार बदलता है) और सेव होता है — लौटने वाला किसान दोबारा नहीं बताता। किसान के फ़ोन पर सरल हिंदी में पुष्टि।'], ['उचित, बिना टकराव वाली कतार', 'पहले आओ-पहले पाओ, सबके लिए दृश्य। असाइनमेंट मशीन और ऑपरेटर के टकराव की जाँच करता है, गाँवों के बीच ड्राइव समय सहित — एक मशीन कभी दो किसानों को नहीं। समूह दरें लागू।'], ['काम फ़ोन पर दर्ज', 'ऑपरेटर आवर-मीटर की शुरुआत/अंत, कवर किया क्षेत्र, खेत की तस्वीर और मशीन व काम के अनुसार डीज़ल दर्ज करता है; फँसे घंटे (गीली काली मिट्टी) बिल में नहीं। किसान स्क्रीन पर पुष्टि करता है — बिल उसी रिकॉर्ड से बनता है।'], ['एक स्पष्ट बिल, आपकी तरह भुगतान', 'प्रति किसान एक विस्तृत बिल (मशीन किराए पर कोई GST नहीं), भुगतान तक रिमाइंडर — नकद, UPI, या मंडी में फ़सल बिकने के बाद। मालिक देखता है आय, लागत, उपयोग, गाँववार बकाया, ऑपरेटर वेतन और 40% हार्वेस्टर सब्सिडी।']],
+      rolesTitle: '👥 एक प्लेटफ़ॉर्म, चार अनुभव', roles: [['👑', 'मालिक', 'प्रति मशीन आय और लागत, उपयोग, किसान बकाया, ऑपरेटर वेतन और सब्सिडी ट्रैकिंग — आज, इस सप्ताह, इस सीज़न।'], ['🗂️', 'मैनेजर', 'किसान और खेत रिकॉर्ड, बुकिंग इनबॉक्स, उचित कतार, मशीन/ऑपरेटर उपलब्धता, औज़ार स्टोर, स्पेयर और इंजन-घंटे सर्विसिंग।'], ['🚜', 'ऑपरेटर', 'फ़ोन पर असाइनमेंट: आवर-मीटर रीडिंग, एकड़, डीज़ल, खेत की तस्वीर और किसान पुष्टि — सीधे खेत से।'], ['👨‍🌾', 'किसान', 'सरल द्विभाषी बुकिंग, एक बार सेव खेत, बुकिंग स्थिति, स्पष्ट बिल और भुगतान इतिहास — हिंदी या अंग्रेज़ी में।']],
+      introTitle: '🌾 धर्ति एग्री रेंटल्स से मिलें', introText: 'धर्ति इंदौर के निकट छोटे किसानों को कृषि मशीनें किराए पर देती है — मानसून में सोयाबीन, सर्दियों में गेहूँ। अधिकांश के पास कुछ एकड़ ही ज़मीन है और ट्रैक्टर ख़रीदना संभव नहीं — इसलिए वे किराए पर लेते हैं। अब एक ही प्लेटफ़ॉर्म पर हर बुकिंग, मशीन, काम, बिल और भुगतान।',
+      whyTitle: '💚 धर्ति क्यों चुनें', why: [['🌱 छोटे खेतों के लिए बना', 'इंदौर के निकट 40 गाँवों के कुछ एकड़ वाले किसानों के लिए — मानसून में सोयाबीन, सर्दियों में गेहूँ।'], ['📞 कोई अनुरोध नहीं खोता', 'कॉल, मिस्ड कॉल और व्हाट्सऐप वॉइस नोट सभी बुकिंग बनते हैं, सरल हिंदी में पुष्टि के साथ।'], ['⚖️ हर किसान के लिए उचित', 'एक दृश्य कतार, पहले आओ-पहले पाओ — कोई कतार नहीं छलांगता, और एक मशीन कभी दो किसानों को वादा नहीं।'], ['🧾 विवाद समाप्त', 'खेत एक बार एकड़ में सेव, रिकॉर्ड में घंटे और एकड़, तस्वीर और किसान पुष्टि — फिर एक स्पष्ट बिल, मशीन किराए पर कोई GST नहीं।']],
+      ctaTitle: 'बारिश के लिए तैयार हैं?', ctaText: 'मशीन बुक करें, कतार देखें, या अपना डैशबोर्ड खोलें — डेमो खाते से शुरू करें, साइन-अप ज़रूरी नहीं।', ctaBtn: 'शुरू करें →',
+      contactTitle: '📞 धर्ति एग्री रेंटल्स से संपर्क करें', contactSub: 'बुकिंग, मशीन या बिल के बारे में प्रश्न? धर्ति टीम से संपर्क करें — या डेमो खाते से तुरंत शुरू करें।', contacts: [['📍', 'कार्यालय', 'इंदौर, मध्य प्रदेश'], ['📩', 'ईमेल', 'owner@dharti.in'], ['🚜', 'सेवा क्षेत्र', 'इंदौर के निकट 40 गाँवों के ~1,200 किसान']] },
+  };
+  let t = $derived(copy[lang]);
 
   let tab = $state('dashboard');
   let err = $state(''); let ok = $state('');
@@ -32,28 +60,31 @@
   }
   // ---- auth (landing + login/signup shown until logged in) ----
   let user: any = $state(null); let authReady = $state(false);
-  let authMode = $state<'login' | 'register'>('login');
-  let authForm = $state({ name: '', email: '', password: '', role: 'staff' });
+  let view = $state<'home' | 'login'>('home');
   async function init() {
-    if (localStorage.getItem('dharti_token')) {
-      try { user = await api.get('/api/auth/me'); } catch { localStorage.removeItem('dharti_token'); }
+    if (localStorage.getItem('dharti_token') ?? sessionStorage.getItem('dharti_token')) {
+      try { user = await api.get('/api/auth/me'); }
+      catch { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); }
     }
     authReady = true;
     if (user) await loadAll();
   }
   onMount(init);
-  async function doAuth() {
+  /** Throws on failure so LoginPage can show the error inline. */
+  async function authLogin(mode: 'login' | 'register', form: AuthForm, remember = true) {
     err = ''; ok = '';
-    const path = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    const body = authMode === 'register' ? authForm : { email: authForm.email, password: authForm.password };
+    const path = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const body = mode === 'register' ? form : { email: form.email, password: form.password };
     const r = await api.post(path, body);
-    localStorage.setItem('dharti_token', r.token); user = r.user;
+    localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token');
+    (remember ? localStorage : sessionStorage).setItem('dharti_token', r.token);
+    user = r.user; view = 'home';
     ok = `Welcome, ${user.name} (${user.role}) ✓`;
     await loadAll();
   }
-  async function submitAuth(e: Event) { e.preventDefault(); try { await doAuth(); } catch (ex: any) { err = ex.message; } }
-  async function demoLogin() { authMode = 'login'; authForm.email = 'owner@dharti.in'; authForm.password = 'dharti123'; try { await doAuth(); } catch (ex: any) { err = ex.message; } }
-  function logout() { localStorage.removeItem('dharti_token'); user = null; tab = 'dashboard'; }
+  async function demoAuth() { await authLogin('login', { name: '', email: 'owner@dharti.in', password: 'dharti123', role: 'owner' }); }
+  async function demoLogin() { try { await demoAuth(); } catch (ex: any) { err = ex.message; } }
+  function logout() { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); user = null; tab = 'dashboard'; view = 'home'; }
 
   // ---- forms (all $state) ----
   let nf = $state({ name: '', phone: '', village: '', group_name: '', group_discount_pct: 0 });
@@ -81,78 +112,124 @@
 </script>
 
 {#if !authReady}
-  <p style="padding:2rem;text-align:center">🌾 Loading Dharti Agri Rentals…</p>
+  <SeedlingLoader text={lang === 'hi' ? 'स्मार्ट खेती संचालन विकसित हो रहा है…' : undefined} />
 {:else if !user}
   <!-- ================= LANDING + AUTH ================= -->
-  <div style="background:var(--green);color:#fff;padding:1rem 1.25rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem">
-    <b style="font-size:1.1rem">🌾 Dharti Agri Rentals</b>
-    <span><a class="btn amber" href="#auth" style="text-decoration:none">Login / Sign up</a></span>
-  </div>
-  <main style="max-width:1080px;margin:0 auto;padding:2rem 1rem;display:grid;gap:2.5rem">
+  {#if view === 'login'}
+    <Navbar links={[]} ctaLabel={lang === 'hi' ? '← मुख्य पृष्ठ' : '← Back to home'} onCta={() => (view = 'home')} {lang} onLangChange={(l) => (lang = l)} />
+    <LoginPage {lang} onSubmit={authLogin} onDemo={demoAuth} />
+  {:else}
+  <Navbar onDemo={demoLogin} onCta={() => (view = 'login')} {lang} onLangChange={(l) => (lang = l)} />
+  <section id="top" class="hero">
+    <img class="hero-img" src="/images/hero-tractor.jpg" alt="Tractor working in a golden wheat field in India" fetchpriority="high" />
+    <div class="hero-overlay"></div>
+    <AgriculturalWatermark variant="leaves" opacity={0.08} />
+    <div class="hero-content">
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h1>{t.heroTitle}</h1>
+      <p class="hero-sub">{t.heroSub}</p>
+      <p class="hero-actions"><button class="btn" onclick={() => (view = 'login')}>{t.getStarted}</button> <button class="btn secondary" onclick={demoLogin}>{t.demo}</button></p>
+      <p class="demo-note"><small>Demo: owner@dharti.in · dharti123</small></p>
+    </div>
+  </section>
+  <div class="landing-field-bg">
+  <main class="landing-main">
     {#if err}<div class="err">{err}</div>{/if}{#if ok}<div class="ok">{ok}</div>{/if}
-    <section style="text-align:center;padding-top:1rem">
-      <h1 style="font-size:2.2rem;margin:.2rem 0">From the first call to the last payment after harvest.</h1>
-      <p style="color:var(--mut);max-width:640px;margin:.5rem auto">The digital backbone for a farm machinery rental business that has outgrown phone calls and a khata — serving ~1,200 small farmers across 40 villages near Indore.</p>
-      <p><a class="btn" href="#auth" style="text-decoration:none">Get started →</a> <button class="btn ghost" onclick={demoLogin}>▶ Try demo account</button></p>
-      <p><small>Demo: owner@dharti.in · dharti123</small></p>
+
+    <section id="intro" class="watermarked about" style="scroll-margin-top:5rem">
+      <AgriculturalWatermark variant="tractor" opacity={0.05} />
+      <div class="about-copy">
+        <h2>{t.introTitle}</h2>
+        <p>{t.introText}</p>
+      </div>
+      <figure class="about-photo">
+        <img src="/images/soybean-field.jpg" alt="Lush green soybean field in India" loading="lazy" />
+      </figure>
     </section>
-    <section class="grid cols3">
-      <div class="card"><small>Farmers & villages</small><h2>1,200 · 40</h2></div>
-      <div class="card"><small>Fleet</small><h2>8 tractors</h2><small>+ 5 seed drills · 2 harvesters · 2 reapers · 18 tools</small></div>
-      <div class="card"><small>Money owed, always visible</small><h2>Live khata</h2><small>per farmer, per village — no GST on machine hire</small></div>
+
+    <section class="grid cols3 stats-grid">
+      <div class="card stat-card"><small>Farmers & villages</small><strong>1,200 · 40</strong></div>
+      <div class="card stat-card"><small>Fleet</small><strong>8 tractors</strong><small>+ 5 seed drills · 2 harvesters · 2 reapers · 18 tools · 10 operators</small></div>
+      <div class="card stat-card"><small>Money owed, always visible</small><strong>Live khata</strong><small>per farmer, per village — no GST on machine hire</small></div>
     </section>
-    <section>
-      <h2>🕒 A year at Dharti — solved</h2>
-      <div class="grid cols3">
-        {#each [['📞 Calls before monsoon','Every missed call & WhatsApp note becomes a booking. Fields saved once in acres (12 bigha ≠ argument), Hindi confirmation on the farmer’s phone.'],
-                ['🌧 After the 100 mm rain','Fair, visible queue. See which machine & operator is free — including drive time between villages. One machine is never promised twice.'],
-                ['🚜 Stuck in black soil','Operator records hour-meter, acres & a field photo; farmer confirms on screen. Stuck hours excluded, diesel logged per job. Bill follows the record.'],
-                ['🐛 Whitefly in August','Every sprayer checked out/in with condition. ₹300/day, late days billed, damage from the ₹1,000 deposit — rest refunded, no argument.'],
-                ['🌾 Wheat harvest','Service by engine hours, spares stocked before season, breakdowns alert the mechanic & waiting farmers. Harvest → straw reaper, protecting Kisan Samman Nidhi.'],
-                ['🧾 The owner’s question','Which machines made money? Who still owes? Income & cost per machine, dues by village, operator pay & the 40% harvester subsidy — in one place.']] as [t, d]}
-          <div class="card"><h3 style="margin-top:0">{t}</h3><p style="color:var(--mut)">{d}</p></div>
+
+    <section id="rates" class="band section-mint watermarked" style="scroll-margin-top:5rem">
+      <AgriculturalWatermark variant="leaves" opacity={0.05} />
+      <div class="band-head">
+        <h2>{t.ratesTitle}</h2>
+        <p>Transparent prices with an operator included — no GST on machine hire.</p>
+      </div>
+      <div class="grid cols4">
+        {#each [['Tractor + Rotavator','₹1,000 / hour','Breaks up the soil to get the field ready for sowing — with operator & diesel','/images/tractor-rotavator.jpg'],['Seed Drill','₹900 / acre','Sows soybean or wheat in straight rows at the right depth, pulled by our tractor with an operator','/images/seed-drill.jpg'],['Combine Harvester','₹2,000 / acre','Cuts, threshes & cleans the crop in one pass, with an operator — followed by a Straw Reaper booking','/images/combine-harvester.jpg'],['Small Tools','₹300 / day','Battery sprayers & water pumps taken home against a ₹1,000 deposit','/images/small-tools.jpg']] as [n, r, d, img]}
+          <article class="card equipment-card service-card">
+            <img class="equipment-img" src={img} alt={n} loading="lazy" />
+            <div class="service-body">
+              <h3>{n}</h3>
+              <p class="price">{r}</p>
+              <p class="service-desc">{d}</p>
+            </div>
+            <button class="btn" onclick={() => (view = 'login')}>{t.book}</button>
+          </article>
         {/each}
       </div>
     </section>
-    <section>
-      <h2>💰 Rental rates</h2>
-      <div class="grid cols3">
-        {#each [['Tractor + Rotavator','₹1,000 / hour','with operator & diesel'],['Seed Drill','₹900 / acre','pulled by our tractor, with operator'],['Combine Harvester','₹2,000 / acre','cuts, threshes & cleans in one pass'],['Small Tools','₹300 / day','battery sprayers & pumps, ₹1,000 deposit']] as [n, r, d]}
-          <div class="card"><h3 style="margin:0">{n}</h3><p style="font-size:1.15rem;margin:.35rem 0">{r}</p><small>{d}</small></div>
+
+    <section id="journey" class="watermarked" style="scroll-margin-top:5rem">
+      <AgriculturalWatermark variant="field" opacity={0.05} />
+      <div class="band-head solo">
+        <h2>{t.journeyTitle}</h2>
+      </div>
+      <div class="grid cols2">
+        {#each t.steps as [title, desc], i}
+          <div class="card step-card">
+            <div class="step-head"><span class="step-num">{i + 1}</span><h3>{title}</h3></div>
+            <p>{desc}</p>
+          </div>
         {/each}
       </div>
     </section>
-    <section id="auth" class="card" style="max-width:440px;margin:0 auto;width:100%">
-      <div style="display:flex;gap:.4rem">
-        <button class="btn {authMode==='login'?'':'ghost'}" onclick={() => (authMode = 'login')}>Login</button>
-        <button class="btn {authMode==='register'?'':'ghost'}" onclick={() => (authMode = 'register')}>Sign up</button>
+
+    <section id="contact" class="contact-band" style="scroll-margin-top:5rem">
+      <img class="contact-bg" src="/images/wheat-harvest.jpg" alt="" loading="lazy" aria-hidden="true" />
+      <div class="contact-overlay"></div>
+      <div class="contact-inner">
+        <div class="contact-head">
+          <h2>{t.contactTitle}</h2>
+          <p class="contact-sub">{t.contactSub}</p>
+          <p class="hero-actions contact-actions"><button class="btn" onclick={() => (view = 'login')}>{t.ctaBtn}</button> <button class="btn secondary" onclick={demoLogin}>{t.demo}</button></p>
+        </div>
+        <ul class="contact-list">
+          {#each t.contacts as [icon, label, value]}
+            <li><span class="contact-icon" aria-hidden="true">{icon}</span><span><strong>{label}</strong>{value}</span></li>
+          {/each}
+        </ul>
       </div>
-      <h2 style="margin:.8rem 0 .2rem">{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
-      <form onsubmit={submitAuth}>
-        {#if authMode === 'register'}
-          <label>Full name</label><input bind:value={authForm.name} required placeholder="e.g. Ramesh Patel" />
-          <label>Role</label><select bind:value={authForm.role}><option value="owner">Owner</option><option value="manager">Manager</option><option value="operator">Operator</option><option value="staff">Staff</option></select>
-        {/if}
-        <label>Email</label><input type="email" bind:value={authForm.email} required placeholder="you@dharti.in" />
-        <label>Password</label><input type="password" bind:value={authForm.password} required minlength="6" placeholder="••••••" />
-        <button class="btn" style="width:100%;margin-top:.7rem">{authMode === 'login' ? 'Login →' : 'Sign up →'}</button>
-      </form>
-      <button class="btn ghost" style="width:100%;margin-top:.5rem" onclick={demoLogin}>▶ Login with demo owner account</button>
     </section>
   </main>
-  <footer style="text-align:center;color:var(--mut);padding:1.5rem;font-size:.85rem">Dharti Agri Rentals · Indore · soybean in monsoon, wheat in winter 🌾</footer>
+  <Footer {lang} onLogin={() => (view = 'login')} />
+  </div>
+  {/if}
 {:else}
 <!-- ================= APP (logged in) ================= -->
-<header style="background:var(--green);color:#fff;padding:1rem 1.25rem">
-  <h1 style="margin:0;font-size:1.35rem">🌾 Dharti Agri Rentals <span style="font-weight:400;font-size:.9rem">— Indore · soybean & wheat seasons</span></h1>
-  <p style="margin:.25rem 0 0;opacity:.85;font-size:.88rem">From the first call to the last payment after harvest. No GST on machine hire.</p>
-  <nav style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem">
-    {#each [['dashboard','📊 Owner dashboard'],['bookings','📞 Booking inbox & queue'],['jobs','🚜 Field jobs & diesel'],['tools','🔧 Small tools'],['maintenance','🛠 Maintenance'],['billing','🧾 Khata & billing'],['farmers','👨‍🌾 Farmers & fields']] as [id,label]}
-      <button class="btn {tab===id?'amber':'ghost'}" onclick={() => (tab = id)}>{label}</button>
-    {/each}
-    <span style="margin-left:auto;font-size:.88rem">{user.name} · {user.role} <button class="btn ghost" onclick={logout}>Logout</button></span>
-  </nav>
-</header>
+<Navbar
+  links={[
+    { href: '#dashboard', label: '📊 Owner dashboard' },
+    { href: '#bookings', label: '📞 Booking inbox & queue' },
+    { href: '#jobs', label: '🚜 Field jobs & diesel' },
+    { href: '#tools', label: '🔧 Small tools' },
+    { href: '#maintenance', label: '🛠 Maintenance' },
+    { href: '#billing', label: '🧾 Khata & billing' },
+    { href: '#farmers', label: '👨‍🌾 Farmers & fields' },
+  ]}
+  activeHref={'#' + tab}
+  onNavigate={(link) => (tab = link.href.slice(1))}
+  userLabel={`${user.name} · ${user.role}`}
+  ctaLabel="Logout"
+  onCta={logout}
+  {lang}
+  onLangChange={(l) => (lang = l)}
+/>
+<p style="margin:0;padding:.6rem 1.25rem 0;color:var(--muted);font-size:.88rem">From the first call to the last payment after harvest. No GST on machine hire.</p>
 
 <main style="max-width:1180px;margin:0 auto;padding:1rem;display:grid;gap:1rem">
   {#if err}<div class="err">{err}</div>{/if}{#if ok}<div class="ok">{ok}</div>{/if}
@@ -355,5 +432,86 @@
     </div>
   {/if}
 </main>
-<footer style="text-align:center;color:var(--mut);padding:1rem;font-size:.85rem">MVP assumption flags: 1 MP bigha ≈ 0.27 acre (district-varying) · Straw Reaper ₹800/acre (not priced in brief) · diesel ₹95/L estimate in dashboard · photo = file name (no upload yet).</footer>
+<Footer variant="app" {lang} />
 {/if}
+
+<style>
+  .hero { position: relative; overflow: hidden; min-height: 600px; display: grid; align-items: center; isolation: isolate; }
+  .hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 58%; z-index: -2; }
+  .hero-overlay { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(15,42,29,.93) 0%, rgba(23,61,43,.80) 42%, rgba(23,61,43,.35) 75%, rgba(23,61,43,.12) 100%); }
+  .hero-content { max-width: 1080px; margin: 0 auto; width: 100%; padding: 5.5rem 1.25rem; color: #fff; position: relative; z-index: 1; }
+  .hero-content > * { max-width: 640px; }
+  .hero-content h1 { color: #fff; font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1.08; margin: .5rem 0 .9rem; text-wrap: balance; }
+  .eyebrow { color: var(--leaf-green, #75A982); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; margin: 0; }
+  .hero-sub { color: rgba(255,255,255,.9); font-size: clamp(1rem, 1.6vw, 1.15rem); margin: 0 0 1.6rem; }
+  .hero-actions { display: flex; gap: .65rem; flex-wrap: wrap; }
+  .hero .btn.secondary { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.55); backdrop-filter: blur(6px); }
+  .hero .btn.secondary:hover { background: #fff; color: var(--forest); }
+  .demo-note { color: rgba(255,255,255,.72); margin: 1rem 0 0; }
+  .landing-field-bg {
+    background-image: linear-gradient(rgba(250,251,249,.84), rgba(250,251,249,.88)), url('/images/rice-field.jpg');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .landing-main { max-width: 1080px; margin: 0 auto; padding: 3rem 1.25rem 3.5rem; display: grid; gap: 3.75rem; }
+  .watermarked { position: relative; overflow: hidden; }
+  .watermarked > :not(.watermark) { position: relative; z-index: 1; }
+  .band { border-radius: 24px; padding: clamp(1.5rem, 3.5vw, 2.5rem); border: 1px solid var(--border); }
+  .band-head { margin-bottom: 1.25rem; }
+  .band-head h2 { margin: 0 0 .35rem; }
+  .band-head p { margin: 0; color: var(--muted); max-width: 560px; }
+
+  .about { display: grid; grid-template-columns: 1.05fr 1fr; gap: 2rem; align-items: center; }
+  .about-copy h2 { margin: 0 0 .7rem; font-size: clamp(1.5rem, 3vw, 2rem); }
+  .about-copy p { color: var(--muted); margin: 0; font-size: 1.04rem; line-height: 1.7; }
+  .about-photo { margin: 0; border-radius: 20px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(23,61,43,.12); }
+  .about-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+  .stats-grid { gap: 1.1rem; }
+  .stat-card { display: grid; gap: .25rem; align-content: start; padding: 1.3rem; }
+  .stat-card small { color: var(--muted); font-weight: 550; }
+  .stat-card strong { font-size: 1.7rem; font-weight: 700; color: var(--forest); letter-spacing: -.02em; line-height: 1.2; }
+
+  .cols4 { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .equipment-card { overflow: hidden; display: flex; flex-direction: column; padding: 0; }
+  .equipment-card:hover { transform: translateY(-3px); box-shadow: 0 14px 36px rgba(23,61,43,.13); }
+  .equipment-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--mint); }
+  .service-body { padding: 1rem 1.1rem .5rem; flex: 1; display: flex; flex-direction: column; }
+  .service-card h3 { margin: 0; font-size: 1.12rem; }
+  .price { font-size: 1.35rem; font-weight: 700; color: var(--agri); margin: .3rem 0 .35rem; }
+  .service-desc { color: var(--muted); font-size: .9rem; line-height: 1.55; margin: 0; }
+  .service-card > .btn { margin: .85rem 1.1rem 1.1rem; align-self: flex-start; }
+
+  .step-card { padding: 1.3rem; }
+  .step-head { display: flex; align-items: center; gap: .7rem; margin-bottom: .55rem; }
+  .step-head h3 { margin: 0; font-size: 1.08rem; }
+  .step-card p { color: var(--muted); margin: 0; line-height: 1.6; }
+  .step-num { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 999px; background: var(--agri, #328451); color: #fff; font-weight: 700; font-size: .92rem; }
+
+  .contact-band { position: relative; border-radius: 24px; overflow: hidden; isolation: isolate; padding: clamp(1.7rem, 4vw, 3rem); color: #fff; }
+  .contact-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+  .contact-overlay { position: absolute; inset: 0; z-index: -1; background: linear-gradient(135deg, rgba(15,42,29,.94), rgba(23,61,43,.84)); }
+  .contact-inner { position: relative; z-index: 1; }
+  .contact-band h2 { color: #fff; margin: 0 0 .4rem; font-size: clamp(1.5rem, 3vw, 2rem); }
+  .contact-sub { color: rgba(255,255,255,.86); max-width: 640px; margin: 0 0 1.35rem; }
+  .contact-card { padding: 1.25rem; }
+  .contact-card h3 { margin: 0 0 .35rem; font-size: 1.05rem; }
+  .contact-card p { color: var(--muted); margin: 0; }
+  .contact-actions { margin: 1.4rem 0 0; }
+
+  @media (max-width: 860px) {
+    .about { grid-template-columns: 1fr; gap: 1.3rem; }
+    .about-photo { order: -1; }
+    .about-photo img { aspect-ratio: 16 / 9; }
+  }
+  @media (max-width: 640px) {
+    .hero { min-height: 560px; }
+    .hero-overlay { background: linear-gradient(180deg, rgba(15,42,29,.86), rgba(23,61,43,.82)); }
+    .hero-content { padding: 3.5rem 1.1rem; }
+    .hero-actions .btn { flex: 1 1 170px; }
+    .landing-main { padding: 2.25rem 1rem 2.75rem; gap: 2.75rem; }
+    .band { border-radius: 18px; padding: 1.25rem; }
+    .contact-band { border-radius: 18px; }
+    .service-card > .btn { align-self: stretch; }
+  }
+</style>
