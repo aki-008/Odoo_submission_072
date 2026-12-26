@@ -4,7 +4,7 @@
 
   let {
     bookings = [], machines = [], operators = [], farmers = [], tools = [], issues = [],
-    spares = [], breakdowns = [], services = {}, assign = {}, bighaFactor = 0.27,
+    spares = [], breakdowns = [], services = {}, assign = {}, operatorLogs = [], bighaFactor = 0.27,
     act, refresh, go,
   }: any = $props();
 
@@ -33,7 +33,7 @@
   const openBreakdowns = $derived(breakdowns.filter((b: any) => b.status !== 'resolved'));
   const lowSpares = $derived(spares.filter((s: any) => s.low));
   const overdueTools = $derived(issues.filter((i: any) => i.overdue && !i.returned_at));
-  const sourceIcon: Record<string, string> = { call: '📞 Call', missed_call: '☎️ Missed call', whatsapp: '💬 WhatsApp', walkin: '🚶 Walk-in' };
+  const sourceIcon: Record<string, string> = { call: '📞 Call', missed_call: '☎️ Missed call', whatsapp: '💬 WhatsApp', walkin: '🚶 Walk-in', app: '📱 Farmer app' };
   const phoneLinks = (b: any) => (b.farmer_phone ? `<a href="tel:${b.farmer_phone}">📞 ${b.farmer_phone}</a> · <a href="https://wa.me/91${b.farmer_phone}" target="_blank" rel="noreferrer">WhatsApp</a>` : 'no phone on record');
   function copyText(text: string, label: string) { navigator.clipboard?.writeText(text); act(async () => ({}), label + ' copied ✓'); }
   function todaysSummary() {
@@ -61,6 +61,56 @@
   const setBigha = (v: number) => { bigha = v; acres = +(v * factor).toFixed(2); };
   const setAcres = (v: number) => { acres = v; bigha = factor ? +(v / factor).toFixed(2) : 0; };
   const estCost = $derived(services[estService] && services[estService].unit === 'acre' ? acres * services[estService].rate : 0);
+
+  // ---- operator logins, logs, leaves & salary ----
+  let newOp = $state({ name: '', phone: '', hourly_wage: 150, email: '', password: '' });
+  let acct = $state({ operator_id: 0, email: '', password: '' });
+  let salaryPay = $state<Record<number, number>>({});
+  let lastCred = $state<{ name: string; email: string; password: string } | null>(null);
+  const genPassword = () => Math.random().toString(36).slice(2, 10) + '7';
+  async function createOperatorLogin(e: Event) {
+    e.preventDefault();
+    const cred = { name: newOp.name, email: newOp.email.trim().toLowerCase(), password: newOp.password };
+    await act(async () => {
+      const r = await api.post('/api/operators', { ...newOp, hourly_wage: Number(newOp.hourly_wage), email: cred.email });
+      lastCred = cred;
+      newOp = { name: '', phone: '', hourly_wage: 150, email: '', password: '' };
+      return r;
+    }, 'Operator & login created:');
+  }
+  async function saveOperatorAccount(e: Event) {
+    e.preventDefault();
+    if (!acct.operator_id) { await act(async () => { throw new Error('Pick an operator first.'); }, ''); return; }
+    const op = operators.find((o: any) => o.id == acct.operator_id);
+    const cred = { name: op?.name ?? 'Operator', email: acct.email.trim().toLowerCase(), password: acct.password };
+    await act(async () => {
+      const r = await api.post(`/api/operators/${acct.operator_id}/account`, { email: cred.email, password: cred.password });
+      lastCred = cred;
+      acct = { operator_id: 0, email: '', password: '' };
+      return r;
+    }, 'Login saved:');
+  }
+  async function logSalary(o: any) {
+    const amount = Number(salaryPay[o.id] || 0);
+    await act(async () => {
+      if (!amount) throw new Error('Enter the salary amount to log first.');
+      const r = await api.post(`/api/operators/${o.id}/salary`, { amount });
+      salaryPay[o.id] = 0;
+      return r;
+    }, 'Salary payment logged:');
+  }
+  function pickAccount(o: any) {
+    acct.operator_id = o.id;
+    acct.email = o.login_email || '';
+    acct.password = '';
+    document.getElementById('operator-account-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function copyCred() {
+    if (!lastCred) return;
+    navigator.clipboard?.writeText(`${lastCred.name} — Login ID: ${lastCred.email} · Password: ${lastCred.password}`);
+    act(async () => ({}), 'Login details copied ✓');
+  }
+  const logPill = (kind: string) => kind === 'login' ? '' : kind === 'work' ? 'amber' : kind === 'salary' ? '' : kind === 'leave' ? 'grey' : 'grey';
 </script>
 
 <div style="display:grid;gap:1rem">
@@ -206,6 +256,106 @@
     </div>
   </div>
 
+  <!-- ===== operator logins, logs, leaves & salary ===== -->
+  <div class="card">
+    <h3 style="margin-top:0">👷 Operator logins, work, leaves & salary</h3>
+    <p><small>Operators cannot sign up themselves. Create their login ID + password here and hand it over — every login, job, leave and salary payment is recorded below.</small></p>
+
+    <div class="grid cols2">
+      <form onsubmit={createOperatorLogin}>
+        <h4 style="margin:.3rem 0">➕ Create new operator login</h4>
+        <label for="mgr-op-name">Operator name</label>
+        <input id="mgr-op-name" bind:value={newOp.name} required placeholder="e.g. Rajesh Verma" />
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:.5rem">
+          <span><label for="mgr-op-phone">Phone</label><input id="mgr-op-phone" bind:value={newOp.phone} /></span>
+          <span><label for="mgr-op-wage">Hourly wage ₹</label><input id="mgr-op-wage" type="number" bind:value={newOp.hourly_wage} /></span>
+        </div>
+        <label for="mgr-op-email">Login ID (email)</label>
+        <input id="mgr-op-email" type="email" bind:value={newOp.email} required placeholder="rajesh@dharti.in" autocapitalize="off" spellcheck="false" />
+        <label for="mgr-op-password">Login password (min 6 chars)</label>
+        <div style="display:flex;gap:.4rem">
+          <input id="mgr-op-password" type="text" bind:value={newOp.password} required minlength="6" autocomplete="new-password" placeholder="Share this with the operator" />
+          <button type="button" class="btn ghost" onclick={() => (newOp.password = genPassword())}>Generate</button>
+        </div>
+        <button class="btn" style="margin-top:.6rem">Create operator & login</button>
+      </form>
+
+      <form id="operator-account-form" onsubmit={saveOperatorAccount}>
+        <h4 style="margin:.3rem 0">🔑 Set / reset login for existing operator</h4>
+        <label for="mgr-acct-op">Operator</label>
+        <select id="mgr-acct-op" bind:value={acct.operator_id} required>
+          <option value={0}>— select operator —</option>
+          {#each operators as o}<option value={o.id}>{o.name}{o.login_email ? ` — ${o.login_email}` : ' — no login yet'}</option>{/each}
+        </select>
+        <label for="mgr-acct-email">Login ID (email)</label>
+        <input id="mgr-acct-email" type="email" bind:value={acct.email} required placeholder="operator@dharti.in" autocapitalize="off" spellcheck="false" />
+        <label for="mgr-acct-password">New password (min 6 chars)</label>
+        <div style="display:flex;gap:.4rem">
+          <input id="mgr-acct-password" type="text" bind:value={acct.password} required minlength="6" autocomplete="new-password" placeholder="Share this with the operator" />
+          <button type="button" class="btn ghost" onclick={() => (acct.password = genPassword())}>Generate</button>
+        </div>
+        <button class="btn" style="margin-top:.6rem">Save login</button>
+        <p><small>Use this to give an existing operator their first login or reset a forgotten password.</small></p>
+      </form>
+    </div>
+
+    {#if lastCred}
+      <div class="ok" style="margin-top:.8rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">
+        <span>🔐 <b>Share these login details with {lastCred.name}:</b> ID <code>{lastCred.email}</code> · Password <code>{lastCred.password}</code></span>
+        <button class="btn ghost" onclick={copyCred}>📋 Copy details</button>
+      </div>
+    {/if}
+
+    <h4 style="margin:1rem 0 .4rem">📊 Operator work, leave & salary summary</h4>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Operator</th><th>Login ID</th><th>Last login</th><th>Work done</th><th>Leaves</th><th>Salary (earned / paid / due)</th><th>Log salary paid</th><th></th></tr></thead>
+        <tbody>
+          {#each operators as o}
+            <tr>
+              <td><b>{o.name}</b><br><small>{o.phone || 'no phone'} · {inr(o.hourly_wage)}/hr</small></td>
+              <td>{#if o.login_email}<code>{o.login_email}</code>{:else}<span class="pill amber">No login yet</span>{/if}</td>
+              <td>{#if o.last_login}{fmt(o.last_login)}<br><small>{o.login_count} login(s)</small>{:else}<span class="pill grey">Never logged in</span>{/if}</td>
+              <td>{o.jobs_done} job(s)<br><small>{o.hours_worked}h worked</small></td>
+              <td><span class="pill {o.status === 'on_leave' ? 'grey' : o.status === 'on_job' ? 'amber' : ''}">{o.status.replace('_', ' ')}</span><br><small>{o.leave_count} leave event(s)</small></td>
+              <td>Earned {inr(o.earned)}<br><small>Paid {inr(o.salary_paid)} · <b>Due {inr(o.salary_due)}</b></small></td>
+              <td>
+                <div style="display:flex;gap:.3rem">
+                  <input type="number" style="width:92px" aria-label="Salary amount for {o.name}" value={salaryPay[o.id] ?? 0} oninput={(e) => (salaryPay[o.id] = Number(e.currentTarget.value))} />
+                  <button class="btn ghost" onclick={() => logSalary(o)}>Log</button>
+                </div>
+                <small>hourly wage × worked hours = earned</small>
+              </td>
+              <td><button class="btn ghost" onclick={() => pickAccount(o)}>{o.login_email ? 'Reset login' : 'Create login'}</button></td>
+            </tr>
+          {:else}
+            <tr><td colspan="8">No operators yet — create the first operator login above.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+
+    <h4 style="margin:1rem 0 .4rem">📜 Operator activity log (logins, work, leaves, salary)</h4>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>When</th><th>Operator</th><th>Event</th><th>Detail</th><th>Amount</th></tr></thead>
+        <tbody>
+          {#each operatorLogs.slice(0, 80) as log}
+            <tr>
+              <td><small>{fmt(log.at)}</small></td>
+              <td>{log.operator_name}</td>
+              <td><span class="pill {logPill(log.kind)}">{log.kind}</span></td>
+              <td><small>{log.detail}</small></td>
+              <td>{log.amount ? inr(log.amount) : '—'}</td>
+            </tr>
+          {:else}
+            <tr><td colspan="5">No operator activity logged yet.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- ===== today's schedule + small tools ===== -->
   <div class="grid cols2">
     <div class="card">
@@ -228,7 +378,6 @@
         <button class="btn ghost" onclick={() => go('tools')}>🔧 Tool store</button>
         <button class="btn ghost" onclick={() => go('farmers')}>👨‍🌾 Farmers & fields</button>
         <button class="btn ghost" onclick={() => go('billing')}>🧾 Khata & billing</button>
-        <button class="btn ghost" onclick={() => go('dashboard')}>📊 Owner dashboard</button>
       </div>
     </div>
   </div>

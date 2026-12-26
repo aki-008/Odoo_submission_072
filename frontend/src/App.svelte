@@ -8,6 +8,9 @@
   import AgriculturalWatermark from './lib/AgriculturalWatermark.svelte';
   import SeedlingLoader from './lib/SeedlingLoader.svelte';
   import ManagerPage from './lib/ManagerPage.svelte';
+  import OwnerDashboard from './lib/OwnerDashboard.svelte';
+  import OperatorPage from './lib/OperatorPage.svelte';
+  import FarmerPage from './lib/FarmerPage.svelte';
   import type { Lang } from './lib/Navbar.svelte';
 
   let lang = $state<Lang>('en');
@@ -38,6 +41,7 @@
   let operators: any[] = $state([]); let bookings: any[] = $state([]); let jobs: any[] = $state([]);
   let tools: any[] = $state([]); let issues: any[] = $state([]); let spares: any[] = $state([]);
   let breakdowns: any[] = $state([]); let invoices: any[] = $state([]); let dieselLogs: any[] = $state([]);
+  let operatorLogs: any[] = $state([]);
   let dash: any = $state(null); let period = $state('season');
   let services: Record<string, any> = $state({});
   const BIGHA = 0.27; // MP bigha → acre (district-varying; shown in UI)
@@ -48,14 +52,15 @@
     catch (e: any) { err = e.message; }
   }
   async function loadAll() {
-    const [h, f, fl, m, o, b, j, t, ti, s, br, inv, dl, d] = await Promise.all([
+    const [h, f, fl, m, o, b, j, t, ti, s, br, inv, dl, d, ol] = await Promise.all([
       api.get('/api/health'), api.get('/api/farmers'), api.get('/api/fields'), api.get('/api/machines'),
       api.get('/api/operators'), api.get('/api/bookings'), api.get('/api/jobs'), api.get('/api/tools'),
       api.get('/api/tool-issues'), api.get('/api/spares'), api.get('/api/breakdowns'), api.get('/api/invoices'),
-      api.get('/api/diesel'), api.get(`/api/dashboard?period=${period}`),
+      api.get('/api/diesel'), api.get(`/api/dashboard?period=${period}`), api.get('/api/operator-logs'),
     ]);
     services = h.services; farmers = f; fields = fl; machines = m; operators = o; bookings = b;
     jobs = j; tools = t; issues = ti; spares = s; breakdowns = br; invoices = inv; dieselLogs = dl; dash = d;
+    operatorLogs = ol;
     for (const bk of b) assign[bk.id] ??= { machine_id: 0, operator_id: 0, start: '', end: '' };
     for (const i of ti) retDamage[i.id] ??= 0;
     for (const iv of inv) pay[iv.id] ??= { amount: 0, method: 'cash' };
@@ -63,13 +68,42 @@
   // ---- auth (landing + login/signup shown until logged in) ----
   let user: any = $state(null); let authReady = $state(false);
   let view = $state<'home' | 'login'>('home');
+
+  // ---- role-based navigation: each role gets its own dashboard home ----
+  const allLinks = [
+    { href: '#dashboard', icon: '📊', label: 'Owner dashboard', roles: ['owner'] },
+    { href: '#manager', icon: '🗂️', label: 'Manager desk', roles: ['owner', 'manager', 'staff'] },
+    { href: '#operator', icon: '🚜', label: 'My jobs & field log', roles: ['operator'] },
+    { href: '#farmer', icon: '👨‍🌾', label: 'My farm & bills', roles: ['farmer'] },
+    { href: '#bookings', icon: '📞', label: 'Booking inbox & queue', roles: ['owner', 'manager', 'staff'] },
+    { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel', roles: ['owner', 'manager', 'staff'] },
+    { href: '#tools', icon: '🔧', label: 'Small tools', roles: ['owner', 'manager', 'staff'] },
+    { href: '#maintenance', icon: '🛠', label: 'Maintenance', roles: ['owner', 'manager', 'staff'] },
+    { href: '#billing', icon: '🧾', label: 'Khata & billing', roles: ['owner', 'manager', 'staff'] },
+    { href: '#farmers', icon: '👨‍🌾', label: 'Farmers & fields', roles: ['owner', 'manager', 'staff'] },
+  ];
+  const defaultTab = (role: string) => role === 'owner' ? 'dashboard' : ['manager', 'staff'].includes(role) ? 'manager' : role === 'operator' ? 'operator' : role === 'farmer' ? 'farmer' : 'dashboard';
+  const roleLinks = $derived(allLinks.filter((l) => l.roles.includes(user?.role ?? '')));
+  const roleTaglines: Record<string, string> = {
+    owner: 'Owner view — income, per-machine profit, dues, operator pay and subsidy.',
+    manager: 'Manager desk — incoming requests, live fleet & manpower, rain delays and small tools.',
+    operator: 'Operator view — your assigned jobs, hour-meter, acres, photo, diesel and farmer confirmation.',
+    farmer: 'Farmer view — book a machine, track your booking, save fields once and see your bills.',
+    staff: 'Manager desk — bookings, fleet & manpower, maintenance and billing.',
+  };
+  const demoAccounts: Record<string, { email: string; password: string }> = {
+    owner: { email: 'owner@dharti.in', password: 'dharti123' },
+    manager: { email: 'manager@dharti.in', password: 'manager123' },
+    operator: { email: 'operator@dharti.in', password: 'operator123' },
+    farmer: { email: 'farmer@dharti.in', password: 'farmer123' },
+  };
   async function init() {
     if (localStorage.getItem('dharti_token') ?? sessionStorage.getItem('dharti_token')) {
       try { user = await api.get('/api/auth/me'); }
       catch { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); }
     }
     authReady = true;
-    if (user) await loadAll();
+    if (user) { await loadAll(); tab = defaultTab(user.role); }
   }
   onMount(init);
   /** Throws on failure so LoginPage can show the error inline. */
@@ -81,12 +115,16 @@
     localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token');
     (remember ? localStorage : sessionStorage).setItem('dharti_token', r.token);
     user = r.user; view = 'home';
-    ok = `Welcome, ${user.name} (${user.role}) ✓`;
+    ok = `Welcome, ${user.name} — ${user.role} dashboard ✓`;
     await loadAll();
+    tab = defaultTab(user.role);
   }
-  async function demoAuth() { await authLogin('login', { name: '', email: 'owner@dharti.in', password: 'dharti123', role: 'owner' }); }
-  async function demoLogin() { try { await demoAuth(); } catch (ex: any) { err = ex.message; } }
-  function logout() { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); user = null; tab = 'dashboard'; view = 'home'; }
+  async function demoAuth(role = 'owner') {
+    const cred = demoAccounts[role] ?? demoAccounts.owner;
+    await authLogin('login', { name: '', email: cred.email, password: cred.password, role });
+  }
+  async function demoLogin(role = 'owner') { try { await demoAuth(role); } catch (ex: any) { err = ex.message; } }
+  function logout() { localStorage.removeItem('dharti_token'); sessionStorage.removeItem('dharti_token'); user = null; tab = 'dashboard'; view = 'home'; ok = ''; err = ''; }
 
   // ---- forms (all $state) ----
   let nf = $state({ name: '', phone: '', village: '', group_name: '', group_discount_pct: 0 });
@@ -106,17 +144,6 @@
   const scheduled = $derived(bookings.filter((b) => ['scheduled', 'in_progress', 'confirmed'].includes(b.status)));
   const pending = $derived(bookings.filter((b) => b.status === 'pending'));
   const jobHours = $derived(Math.max(0, job.end_meter - job.start_meter - job.stuck_hours));
-  function copyShare() { navigator.clipboard?.writeText(dash?.share_summary ?? ''); ok = 'Summary copied — paste it anywhere to share these numbers.'; }
-  async function downloadCsv() {
-    try {
-      const token = localStorage.getItem('dharti_token');
-      const r = await fetch(`/api/dashboard/export.csv?period=${period}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      if (!r.ok) throw new Error(`CSV export failed (${r.status})`);
-      const blob = await r.blob();
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dharti-machines-${period}.csv`; a.click();
-      ok = 'Machine CSV exported ✓ (pandas, curated)';
-    } catch (e: any) { err = e.message; }
-  }
 </script>
 
 {#if !authReady}
@@ -136,8 +163,8 @@
       <p class="eyebrow">{t.eyebrow}</p>
       <h1>{t.heroTitle}</h1>
       <p class="hero-sub">{t.heroSub}</p>
-      <p class="hero-actions"><button class="btn" onclick={() => (view = 'login')}>{t.getStarted}</button> <button class="btn secondary" onclick={demoLogin}>{t.demo}</button></p>
-      <p class="demo-note"><small>Demo: owner@dharti.in · dharti123</small></p>
+      <p class="hero-actions"><button class="btn" onclick={() => (view = 'login')}>{t.getStarted}</button> <button class="btn secondary" onclick={() => demoLogin('owner')}>{t.demo}</button></p>
+      <p class="demo-note"><small>Demo logins for Owner, Manager, Operator & Farmer are on the Login page.</small></p>
     </div>
   </section>
   <div class="landing-field-bg">
@@ -204,7 +231,7 @@
         <div class="contact-head">
           <h2>{t.contactTitle}</h2>
           <p class="contact-sub">{t.contactSub}</p>
-          <p class="hero-actions contact-actions"><button class="btn" onclick={() => (view = 'login')}>{t.ctaBtn}</button> <button class="btn secondary" onclick={demoLogin}>{t.demo}</button></p>
+          <p class="hero-actions contact-actions"><button class="btn" onclick={() => (view = 'login')}>{t.ctaBtn}</button> <button class="btn secondary" onclick={() => demoLogin('owner')}>{t.demo}</button></p>
         </div>
         <ul class="contact-list">
           {#each t.contacts as [icon, label, value]}
@@ -223,16 +250,7 @@
 <Navbar
   variant="sidebar"
   bind:collapsed={sidebarCollapsed}
-  links={[
-    { href: '#dashboard', icon: '📊', label: 'Owner dashboard' },
-    { href: '#manager', icon: '🗂️', label: 'Manager desk' },
-    { href: '#bookings', icon: '📞', label: 'Booking inbox & queue' },
-    { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel' },
-    { href: '#tools', icon: '🔧', label: 'Small tools' },
-    { href: '#maintenance', icon: '🛠', label: 'Maintenance' },
-    { href: '#billing', icon: '🧾', label: 'Khata & billing' },
-    { href: '#farmers', icon: '👨‍🌾', label: 'Farmers & fields' },
-  ]}
+  links={roleLinks}
   activeHref={'#' + tab}
   onNavigate={(link) => (tab = link.href.slice(1))}
   userLabel={`${user.name} · ${user.role}`}
@@ -242,45 +260,26 @@
   onLangChange={(l) => (lang = l)}
 />
 <div class="app-body">
-<p class="app-tagline">From the first call to the last payment after harvest. No GST on machine hire.</p>
+<p class="app-tagline">{roleTaglines[user.role] ?? 'From the first call to the last payment after harvest. No GST on machine hire.'}</p>
 
 <main class="app-main">
   {#if err}<div class="err">{err}</div>{/if}{#if ok}<div class="ok">{ok}</div>{/if}
 
-  {#if tab === 'dashboard'}
-    <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-      {#each ['today','week','season'] as p}<button class="btn {period===p?'':'ghost'}" onclick={async()=>{period=p; await loadAll();}}>{p}</button>{/each}
-      <button class="btn ghost" onclick={copyShare}>📋 Copy share summary</button>
-      <button class="btn ghost" onclick={downloadCsv}>⬇ Machine CSV</button>
-    </div>
-    {#if dash}
-      <div class="grid cols3">
-        <div class="card"><small>Income ({dash.period})</small><h2>{inr(dash.total_income)}</h2></div>
-        <div class="card"><small>Money owed by farmers</small><h2>{inr(dash.total_dues)}</h2><small>{Object.entries(dash.dues_by_village).map(([v,a])=>`${v}: ${inr(Number(a))}`).join(' · ') || 'no dues'}</small></div>
-        <div class="card"><small>Pending bookings (fair queue)</small><h2>{dash.pending_bookings}</h2><small>{dash.late_tools} tool issue(s) out (check overdue in Tools)</small></div>
-        <div class="card"><small>40% subsidy — {dash.subsidy?.asset}</small><h3>{inr(dash.subsidy?.claim_amount)} claim</h3><small>{dash.subsidy?.status}</small></div>
-      </div>
-      <div class="card"><h3 style="margin-top:0">Which machines made money, which sat idle?</h3>
-        <table><thead><tr><th>Machine</th><th>Status</th><th>Income</th><th>Engine hrs (jobs)</th><th>Diesel est. cost</th><th>Net</th><th>Service</th></tr></thead><tbody>
-        {#each dash.machines as m}<tr><td>{m.machine}</td><td><span class="pill {m.status==='breakdown'?'red':m.status==='busy'?'amber':'grey'}">{m.status}</span></td>
-          <td>{inr(m.income)}</td><td>{m.engine_hours}</td><td>{inr(m.running_cost_est)}</td><td>{inr(m.net)}</td>
-          <td>{#if m.service_due}<span class="pill red">SERVICE DUE</span>{:else}ok{/if}</td></tr>{/each}</tbody></table>
-      </div>
-      <div class="grid cols2">
-        <div class="card"><h3 style="margin-top:0">Operator pay (by hours worked)</h3>
-          {#each dash.operator_pay as o}<p>{o.operator} — {inr(o.pay)}</p>{:else}<p>No completed jobs yet this period.</p>{/each}</div>
-        <div class="card"><h3 style="margin-top:0">Today's alerts</h3>
-          {#each machines.filter((m:any)=>m.service_due) as m}<p>⚠ {m.name}: service due ({m.hours_since_service}h since last, interval {m.service_interval}h)</p>{/each}
-          {#each breakdowns.filter((b:any)=>b.status!=='resolved') as b}<p>🚨 Breakdown: {b.machine_name} — {b.description} (mechanic notified: {b.mechanic_notified?'yes':'no'}, {b.farmers_notified} farmer(s) told)</p>{/each}
-          {#each spares.filter((s:any)=>s.low) as s}<p>📦 Low spare: {s.name} — {s.qty} left (min {s.min_qty})</p>{/each}
-        </div>
-      </div>
-    {/if}
+  {#if tab === 'dashboard' && user.role === 'owner'}
+    <OwnerDashboard {dash} {period} {machines} {breakdowns} {spares} onPeriod={async (p: string) => { period = p; await loadAll(); }} />
+  {/if}
+
+  {#if tab === 'operator'}
+    <OperatorPage {bookings} {machines} {farmers} {operators} {jobs} {dieselLogs} {services} {user} {act} refresh={loadAll} go={(t: string) => (tab = t)} />
+  {/if}
+
+  {#if tab === 'farmer'}
+    <FarmerPage {farmers} {fields} {bookings} {invoices} {machines} {operators} {services} {user} {act} refresh={loadAll} go={(t: string) => (tab = t)} />
   {/if}
 
   {#if tab === 'manager'}
     <ManagerPage
-      {bookings} {machines} {operators} {farmers} {tools} {issues} {spares} {breakdowns} {services} {assign}
+      {bookings} {machines} {operators} {farmers} {tools} {issues} {spares} {breakdowns} {services} {assign} {operatorLogs}
       bighaFactor={BIGHA} {act} refresh={loadAll} go={(t: string) => (tab = t)}
     />
   {/if}

@@ -11,7 +11,8 @@
   }: {
     lang?: Lang;
     onSubmit: (mode: 'login' | 'register', form: AuthForm, remember: boolean) => Promise<void>;
-    onDemo: () => Promise<void>;
+    /** Logs in with a seeded demo account for the chosen role (owner/manager/operator/farmer). */
+    onDemo: (role?: string) => Promise<void>;
   } = $props();
 
   const copy = {
@@ -29,13 +30,14 @@
       roleTitle: "I'm joining as",
       roles: [
         { id: 'owner', icon: '👑', label: 'Owner', desc: 'Revenue, profits & reports' },
-        { id: 'manager', icon: '🗂️', label: 'Manager', desc: 'Bookings, fleet & maintenance' },
-        { id: 'operator', icon: '🚜', label: 'Operator', desc: 'Jobs, hour-meter & diesel' },
+        { id: 'manager', icon: '🗂️', label: 'Manager', desc: 'Bookings, fleet, operator logins & maintenance' },
         { id: 'farmer', icon: '👨‍🌾', label: 'Farmer', desc: 'Book machines, view bills' },
       ],
+      operatorNote: '🚜 Operator accounts are created by the manager — operators only log in with the ID and password given to them.',
       login: 'Login →', register: 'Sign up →', signingIn: 'Signing in…', creating: 'Creating account…',
       demo: '▶ Login with demo owner account',
-      demoNote: 'Demo: owner@dharti.in · dharti123',
+      demoTitle: 'Try a demo role dashboard:',
+      demoNote: 'owner@dharti.in / dharti123 · manager@dharti.in / manager123 · operator@dharti.in / operator123 · farmer@dharti.in / farmer123',
       noAccount: "New to Dharti?", hasAccount: 'Already have an account?',
       toRegister: 'Create an account', toLogin: 'Login',
       secure: '🔒 Your password is stored securely (hashed).',
@@ -54,19 +56,26 @@
       roleTitle: 'मैं शामिल हो रहा हूँ',
       roles: [
         { id: 'owner', icon: '👑', label: 'मालिक', desc: 'आय, लाभ और रिपोर्ट' },
-        { id: 'manager', icon: '🗂️', label: 'मैनेजर', desc: 'बुकिंग, मशीनरी और रखरखाव' },
-        { id: 'operator', icon: '🚜', label: 'ऑपरेटर', desc: 'काम, आवर-मीटर और डीज़ल' },
+        { id: 'manager', icon: '🗂️', label: 'मैनेजर', desc: 'बुकिंग, मशीनरी, ऑपरेटर लॉगिन और रखरखाव' },
         { id: 'farmer', icon: '👨‍🌾', label: 'किसान', desc: 'मशीन बुक करें, बिल देखें' },
       ],
+      operatorNote: '🚜 ऑपरेटर खाते मैनेजर बनाते हैं — ऑपरेटर केवल दिए गए आईडी और पासवर्ड से लॉग इन करते हैं।',
       login: 'लॉग इन →', register: 'साइन अप →', signingIn: 'लॉग इन हो रहा है…', creating: 'खाता बनाया जा रहा है…',
       demo: '▶ डेमो मालिक खाते से लॉग इन करें',
-      demoNote: 'डेमो: owner@dharti.in · dharti123',
+      demoTitle: 'डेमो भूमिका डैशबोर्ड आज़माएँ:',
+      demoNote: 'owner@dharti.in / dharti123 · manager@dharti.in / manager123 · operator@dharti.in / operator123 · farmer@dharti.in / farmer123',
       noAccount: 'धर्ति में नए हैं?', hasAccount: 'पहले से खाता है?',
       toRegister: 'खाता बनाएँ', toLogin: 'लॉग इन',
       secure: '🔒 आपका पासवर्ड सुरक्षित रूप से (हैश करके) रखा जाता है।',
     },
   };
   let t = $derived(copy[lang]);
+  const demoAccounts = [
+    { role: 'owner', icon: '👑', en: 'Owner', hi: 'मालिक' },
+    { role: 'manager', icon: '🗂️', en: 'Manager', hi: 'मैनेजर' },
+    { role: 'operator', icon: '🚜', en: 'Operator', hi: 'ऑपरेटर' },
+    { role: 'farmer', icon: '👨‍🌾', en: 'Farmer', hi: 'किसान' },
+  ];
 
   let mode = $state<'login' | 'register'>('login');
   let form = $state<AuthForm>({ name: '', email: '', password: '', role: 'farmer' });
@@ -83,9 +92,9 @@
     catch (ex: any) { err = ex.message || 'Something went wrong. Please try again.'; }
     finally { busy = false; }
   }
-  async function demo() {
+  async function demo(role = 'owner') {
     err = ''; busy = true;
-    try { await onDemo(); }
+    try { await onDemo(role); }
     catch (ex: any) { err = ex.message || 'Demo login failed. Is the backend running?'; }
     finally { busy = false; }
   }
@@ -132,6 +141,7 @@
               {/each}
             </div>
           </fieldset>
+          <p class="hint">{t.operatorNote}</p>
 
           <label for="login-name">{t.name}</label>
           <input id="login-name" bind:value={form.name} required autocomplete="name" placeholder={t.namePh} />
@@ -148,6 +158,7 @@
         </div>
 
         {#if mode === 'login'}
+          <p class="hint">{t.operatorNote}</p>
           <div class="row-between">
             <label class="remember"><input type="checkbox" bind:checked={remember} /> {t.remember}</label>
             <button type="button" class="link-btn" onclick={() => (showForgot = !showForgot)}>{t.forgot}</button>
@@ -162,8 +173,15 @@
         </button>
       </form>
 
-      <button class="btn ghost demo-btn" onclick={demo} disabled={busy}>{t.demo}</button>
-      <p class="demo-note"><small>{t.demoNote}</small></p>
+      <div class="demo-box">
+        <p class="demo-title">{t.demoTitle}</p>
+        <div class="demo-grid">
+          {#each demoAccounts as d}
+            <button class="btn ghost demo-btn" onclick={() => demo(d.role)} disabled={busy}><span aria-hidden="true">{d.icon}</span> {lang === 'hi' ? d.hi : d.en}</button>
+          {/each}
+        </div>
+        <p class="demo-note"><small>{t.demoNote}</small></p>
+      </div>
 
       <p class="switch-line">
         {mode === 'login' ? t.noAccount : t.hasAccount}
@@ -191,7 +209,7 @@
   .sub { color: var(--muted, #858E87); margin: 0 0 1rem; }
   .roles { border: 0; margin: 0 0 .6rem; padding: 0; }
   .roles legend { font-size: .82rem; color: var(--muted, #858E87); font-weight: 500; margin-bottom: .45rem; }
-  .role-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+  .role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
   .role-card { margin: 0; padding: .65rem .4rem; text-align: center; border: 1px solid var(--border, #E5EAE4); border-radius: 14px; cursor: pointer; display: grid; gap: .15rem; justify-items: center; transition: border-color .2s ease, background .2s ease; color: var(--ink, #202820); }
   .role-card:hover { border-color: var(--agri, #328451); }
   .role-card.selected { background: var(--mint, #EAF3EB); border-color: var(--agri, #328451); box-shadow: inset 0 0 0 1px var(--agri, #328451); }
@@ -211,8 +229,11 @@
   .forgot-note, .hint { font-size: .85rem; color: var(--muted, #858E87); background: var(--soft, #F2F4F1); border-radius: 10px; padding: .55rem .7rem; margin: .45rem 0 0; }
   .submit { width: 100%; margin-top: 1rem; }
   .submit:disabled, .demo-btn:disabled { opacity: .6; cursor: wait; }
-  .demo-btn { width: 100%; margin-top: .55rem; }
-  .demo-note { text-align: center; color: var(--muted, #858E87); margin: .35rem 0 0; }
+  .demo-box { margin-top: .9rem; border-top: 1px solid var(--border, #E5EAE4); padding-top: .85rem; }
+  .demo-title { text-align: center; font-size: .82rem; font-weight: 600; color: var(--muted, #858E87); margin: 0 0 .5rem; }
+  .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .demo-btn { width: 100%; gap: .35rem; }
+  .demo-note { text-align: center; color: var(--muted, #858E87); margin: .5rem 0 0; overflow-wrap: anywhere; }
   .switch-line { text-align: center; margin: 1.1rem 0 0; color: var(--muted, #858E87); }
   @media (max-width: 860px) {
     .login-layout { grid-template-columns: 1fr; }

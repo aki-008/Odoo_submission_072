@@ -8,6 +8,7 @@ Maps the problem-statement scenes to working endpoints:
  village, operator pay, 40% harvester subsidy).
 """
 import base64, csv, hashlib, hmac, json as _json, os, secrets, time
+from io import BytesIO
 from datetime import datetime, timedelta, date
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,7 +34,9 @@ TRAVEL_BUFFER_MIN = 60  # drive time blocked before/after every job
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True); name = Column(String); email = Column(String, unique=True)
-    password_hash = Column(String); role = Column(String, default="staff")  # owner|manager|operator|staff
+    password_hash = Column(String); role = Column(String, default="staff")  # owner|manager|operator|farmer|staff
+    operator_id = Column(Integer, ForeignKey("operators.id"), nullable=True)  # links operator logins to their fleet profile
+    farmer_id = Column(Integer, ForeignKey("farmers.id"), nullable=True)      # links farmer logins to their khata profile
     created_at = Column(DateTime, default=datetime.utcnow)
 
 class Farmer(Base):
@@ -58,6 +61,10 @@ class Operator(Base):
     id = Column(Integer, primary_key=True); name = Column(String); phone = Column(String)
     status = Column(String, default="available")  # available|on_job|on_leave
     hourly_wage = Column(Float, default=150)
+    login_email = Column(String, default="")     # manager-visible credential, kept even after deletion
+    login_password = Column(String, default="")  # manager-visible password for future use (MVP; reset stores new one)
+    is_deleted = Column(Boolean, default=False)  # soft-delete: archived with all details for future use
+    deleted_at = Column(DateTime, nullable=True)
 class Booking(Base):
     __tablename__ = "bookings"
     id = Column(Integer, primary_key=True)
@@ -90,6 +97,12 @@ class ToolIssue(Base):
     expected_return = Column(String); returned_at = Column(DateTime, nullable=True); in_condition = Column(String, default="")
     deposit = Column(Float, default=1000); damage_charge = Column(Float, default=0); late_days = Column(Integer, default=0); late_charge = Column(Float, default=0)
     rent_days = Column(Integer, default=1)
+class OperatorLog(Base):
+    __tablename__ = "operator_logs"
+    id = Column(Integer, primary_key=True); operator_id = Column(Integer, ForeignKey("operators.id"))
+    kind = Column(String, default="note")  # login|work|leave|salary|account|created
+    detail = Column(String, default=""); amount = Column(Float, default=0)
+    at = Column(DateTime, default=datetime.utcnow)
 class Spare(Base):
     __tablename__ = "spares"
     id = Column(Integer, primary_key=True); name = Column(String); qty = Column(Integer, default=0); min_qty = Column(Integer, default=1)
@@ -116,6 +129,26 @@ class Subsidy(Base):
     claim_pct = Column(Float, default=40); status = Column(String, default="filed")
 
 Base.metadata.create_all(engine)
+
+def ensure_user_link_columns():
+    """Lightweight migration for DBs created before role-linked logins existed."""
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
+        if "operator_id" not in cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN operator_id INTEGER")
+        if "farmer_id" not in cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN farmer_id INTEGER")
+        op_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(operators)")}
+        if "login_email" not in op_cols:
+            conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN login_email VARCHAR DEFAULT ''")
+        if "login_password" not in op_cols:
+            conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN login_password VARCHAR DEFAULT ''")
+        if "is_deleted" not in op_cols:
+            conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN is_deleted BOOLEAN DEFAULT 0")
+        if "deleted_at" not in op_cols:
+            conn.exec_driver_sql("ALTER TABLE operators ADD COLUMN deleted_at DATETIME")
+ensure_user_link_columns()
+
 app = FastAPI(title="Dharti Agri Rentals API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -157,7 +190,8 @@ def user_from_token(db, token: str):
         if data["exp"] < time.time(): return None
         return db.get(User, data["sub"])
     except Exception: return None
-def public_user(u): return {"id": u.id, "name": u.name, "email": u.email, "role": u.role}
+def public_user(u): return {"id": u.id, "name": u.name, "email": u.email, "role": u.role,
+                             "operator_id": u.operator_id, "farmer_id": u.farmer_id}
 
 # ---------------- seed ----------------
 def seed(db):
@@ -214,6 +248,21 @@ def _startup():
         if not db.query(User).filter(User.email == "manager@dharti.in").first():
             db.add(User(name="Dharti Manager", email="manager@dharti.in", password_hash=hash_pw("manager123"), role="manager"))
             db.commit()
+        demo_op = db.query(Operator).filter(Operator.is_deleted == False).order_by(Operator.id.asc()).first()
+        if demo_op and not demo_op.login_email: demo_op.login_email = "operator@dharti.in"
+        if demo_op and not demo_op.login_password: demo_op.login_password = "operator123"  # seeded demo credential
+        if demo_op and not db.query(User).filter(User.email == "operator@dharti.in").first():
+            db.add(User(name=demo_op.name, email="operator@dharti.in", password_hash=hash_pw("operator123"),
+                        role="operator", operator_id=demo_op.id))
+        if not db.query(User).filter(User.email == "farmer@dharti.in").first():
+            f = db.query(Farmer).order_by(Farmer.id.asc()).first()
+            db.add(User(name="Ramesh Patel", email="farmer@dharti.in", password_hash=hash_pw("farmer123"),
+                        role="farmer", farmer_id=f.id if f else None))
+        # keep the manager-visible credential vault in sync for existing linked operators
+        for op in db.query(Operator).filter(Operator.is_deleted == False).all():
+            u = db.query(User).filter(User.operator_id == op.id).first()
+            if u and not op.login_email: op.login_email = u.email
+        db.commit()
     finally: db.close()
 
 class RegisterIn(BaseModel):
@@ -225,15 +274,29 @@ class LoginIn(BaseModel):
 def register(body: RegisterIn):
     if "@" not in body.email or len(body.password) < 6: raise HTTPException(400, "Valid email and password of at least 6 characters required")
     if body.role not in ("owner", "manager", "operator", "farmer", "staff"): raise HTTPException(400, "Invalid role")
+    if body.role == "operator":
+        raise HTTPException(403, "Operator accounts are created by the manager. Please log in with the ID and password your manager gave you.")
     db = Session()
     if db.query(User).filter(User.email == body.email.lower()).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
     u = User(name=body.name, email=body.email.lower(), password_hash=hash_pw(body.password), role=body.role)
+    # Link staff/farmer signups to their existing profile by name (so their role dashboard opens scoped data).
+    if body.role == "operator":
+        op = db.query(Operator).filter(func.lower(Operator.name) == body.name.strip().lower()).first()
+        if op: u.operator_id = op.id
+    elif body.role == "farmer":
+        f = db.query(Farmer).filter(func.lower(Farmer.name) == body.name.strip().lower()).first()
+        if not f:
+            f = Farmer(name=body.name.strip() or "Farmer"); db.add(f); db.flush()
+        u.farmer_id = f.id
     db.add(u); db.commit(); db.refresh(u); out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
 
 @app.post("/api/auth/login")
 def login(body: LoginIn):
     db = Session(); u = db.query(User).filter(User.email == body.email.lower()).first()
     if not u or not verify_pw(body.password, u.password_hash): db.close(); raise HTTPException(401, "Invalid email or password")
+    if u.role == "operator" and u.operator_id:  # manager sees every operator login time
+        db.add(OperatorLog(operator_id=u.operator_id, kind="login", detail=f"Logged in as {u.email}"))
+        db.commit()
     out = {"token": make_token(u), "user": public_user(u)}; db.close(); return out
 
 @app.get("/api/auth/me")
@@ -279,6 +342,17 @@ class RescheduleIn(BaseModel):
     days: int = 1  # shift the whole slot by N days (rain / other delay)
     new_start: datetime | None = None  # or move to an explicit new start (duration preserved)
     reason: str = "Rain delay"
+class OperatorIn(BaseModel):
+    name: str; phone: str = ""; hourly_wage: float = 150
+    email: str; password: str  # manager-created login ID + password handed to the operator
+class OperatorAccountIn(BaseModel):
+    email: str; password: str
+class SalaryIn(BaseModel):
+    amount: float; note: str = ""
+
+def validate_operator_login(email: str, password: str):
+    if "@" not in email.strip() or len(password) < 6:
+        raise HTTPException(400, "Valid login ID (email) and a password of at least 6 characters are required")
 
 BIGHA_TO_ACRE = 0.27  # Madhya Pradesh bigha ≈ 0.27 acre — district-varying, shown/editable in UI
 
@@ -304,9 +378,88 @@ def machines():
     db = Session(); rows = db.query(Machine).all()
     out = [d(m, hours_since_service=round(m.hour_meter - m.last_service_hours, 1),
              service_due=m.hour_meter - m.last_service_hours >= m.service_interval) for m in rows]; db.close(); return out
+def operator_summary(db, o):
+    """Operator profile + login/work/leave/salary summary for the manager desk."""
+    user = db.query(User).filter(User.operator_id == o.id).order_by(User.id.asc()).first()
+    logs = db.query(OperatorLog).filter(OperatorLog.operator_id == o.id).all()
+    logins = [l for l in logs if l.kind == "login"]
+    last_login = max((l.at for l in logins if l.at), default=None)
+    jobs = db.query(Job).join(Booking, Job.booking_id == Booking.id).filter(Booking.operator_id == o.id).all()
+    hours = sum((j.hours or 0) for j in jobs)
+    earned = round(hours * (o.hourly_wage or 0), 2)
+    paid = round(sum((l.amount or 0) for l in logs if l.kind == "salary"), 2)
+    return d(o,
+             login_email=user.email if user else "", has_login=bool(user),
+             last_login=last_login, login_count=len(logins),
+             jobs_done=len(jobs), hours_worked=round(hours, 2),
+             earned=earned, salary_paid=paid, salary_due=round(max(0, earned - paid), 2),
+             leave_count=sum(1 for l in logs if l.kind == "leave"))
+
 @app.get("/api/operators")
 def operators():
-    db = Session(); rows = db.query(Operator).all(); out = [d(x) for x in rows]; db.close(); return out
+    db = Session(); rows = db.query(Operator).order_by(Operator.id.asc()).all()
+    out = [operator_summary(db, x) for x in rows]; db.close(); return out
+
+@app.post("/api/operators")
+def create_operator(body: OperatorIn):
+    """Manager manually creates an operator record AND the login ID/password the operator uses."""
+    name = body.name.strip(); email = body.email.strip().lower()
+    if not name: raise HTTPException(400, "Operator name is required")
+    validate_operator_login(email, body.password)
+    db = Session()
+    if db.query(User).filter(User.email == email).first():
+        db.close(); raise HTTPException(409, "That login ID is already in use — pick another email")
+    op = Operator(name=name, phone=body.phone.strip(), hourly_wage=body.hourly_wage, status="available")
+    db.add(op); db.flush()
+    db.add(User(name=name, email=email, password_hash=hash_pw(body.password), role="operator", operator_id=op.id))
+    db.add(OperatorLog(operator_id=op.id, kind="created", detail=f"Operator login created for {email}"))
+    db.commit(); db.refresh(op)
+    out = operator_summary(db, op); out["login_email"] = email
+    out["message"] = f"{name} added — login ID {email}. Share the password you set with the operator."
+    db.close(); return out
+
+@app.post("/api/operators/{oid}/account")
+def set_operator_account(oid: int, body: OperatorAccountIn):
+    """Manager creates or resets an operator's login ID/password."""
+    email = body.email.strip().lower(); validate_operator_login(email, body.password)
+    db = Session(); op = db.get(Operator, oid)
+    if not op: db.close(); raise HTTPException(404, "operator not found")
+    u = db.query(User).filter(User.operator_id == op.id).order_by(User.id.asc()).first()
+    clash = db.query(User).filter(User.email == email).first()
+    if clash and (not u or clash.id != u.id):
+        db.close(); raise HTTPException(409, "That login ID is already in use — pick another email")
+    if u:
+        u.name, u.email, u.password_hash, u.role = op.name, email, hash_pw(body.password), "operator"
+        detail = f"Login updated for {email} (password reset)"
+    else:
+        db.add(User(name=op.name, email=email, password_hash=hash_pw(body.password), role="operator", operator_id=op.id))
+        detail = f"Operator login created for {email}"
+    db.add(OperatorLog(operator_id=op.id, kind="account", detail=detail))
+    db.commit(); out = operator_summary(db, op)
+    out["message"] = f"Login saved for {op.name} — ID {email}. Share the password with them."
+    db.close(); return out
+
+@app.post("/api/operators/{oid}/salary")
+def pay_operator_salary(oid: int, body: SalaryIn):
+    """Manager logs a salary payment; earned = worked hours x hourly wage."""
+    if body.amount <= 0: raise HTTPException(400, "Salary amount must be greater than zero")
+    db = Session(); op = db.get(Operator, oid)
+    if not op: db.close(); raise HTTPException(404, "operator not found")
+    note = body.note.strip() or f"Salary paid ₹{body.amount:,.0f}"
+    db.add(OperatorLog(operator_id=op.id, kind="salary", detail=note, amount=round(body.amount, 2)))
+    db.commit(); out = operator_summary(db, op)
+    out["message"] = f"Salary payment of ₹{body.amount:,.0f} logged for {op.name}"
+    db.close(); return out
+
+@app.get("/api/operator-logs")
+def operator_logs(operator_id: int | None = None, limit: int = 150):
+    db = Session(); q = db.query(OperatorLog).order_by(OperatorLog.id.desc())
+    if operator_id: q = q.filter(OperatorLog.operator_id == operator_id)
+    rows = q.limit(max(1, min(limit, 500))).all(); out = []
+    for l in rows:
+        op = db.get(Operator, l.operator_id)
+        out.append(d(l, operator_name=op.name if op else ""))
+    db.close(); return out
 
 @app.get("/api/bookings")
 def bookings(status: str | None = None):
@@ -424,6 +577,8 @@ def complete_job(body: JobIn):
         if body.diesel_litres: m.diesel_litres_total += body.diesel_litres
     if b.operator_id:
         o = db.get(Operator, b.operator_id); o.status = "available"
+        db.add(OperatorLog(operator_id=o.id, kind="work",
+                           detail=f"Job #{b.id} completed — {SERVICES[b.service]['label']}: {hours}h billable, {body.area_acres} acres, {body.diesel_litres}L diesel"))
     b.status = "completed"; db.flush()
     unit = SERVICES[b.service]["unit"]
     line = f"{SERVICES[b.service]['label']}: {qty} {unit} x ₹{SERVICES[b.service]['rate']} = ₹{amount:,.0f}"
@@ -513,11 +668,17 @@ def resolve_breakdown(bid: int):
     br.status = "resolved"; m = db.get(Machine, br.machine_id); m.status = "available"; db.commit(); db.close(); return {"ok": True}
 @app.post("/api/operators/{oid}/status")
 def set_operator_status(oid: int, body: StatusIn):
-    """Manager marks manpower live availability: available | on_job | on_leave."""
+    """Manager marks manpower live availability: available | on_job | on_leave. Leave changes are logged."""
     if body.status not in ("available", "on_job", "on_leave"): raise HTTPException(400, "status must be available, on_job or on_leave")
     db = Session(); o = db.get(Operator, oid)
     if not o: raise HTTPException(404, "operator not found")
-    o.status = body.status; db.commit(); out = d(o); db.close(); return out
+    old = o.status; o.status = body.status
+    if old != body.status:
+        if body.status == "on_leave":
+            db.add(OperatorLog(operator_id=o.id, kind="leave", detail="Marked on leave"))
+        elif old == "on_leave":
+            db.add(OperatorLog(operator_id=o.id, kind="leave", detail=f"Returned from leave — now {body.status.replace('_', ' ')}"))
+    db.commit(); out = operator_summary(db, o); db.close(); return out
 
 @app.post("/api/machines/{mid}/status")
 def set_machine_status(mid: int, body: StatusIn):
