@@ -1,6 +1,6 @@
 const B = (import.meta as any).env?.VITE_API_URL ?? '';
 async function req(path: string, init?: RequestInit) {
-  const token = localStorage.getItem('dharti_token');
+  const token = localStorage.getItem('dharti_token') ?? sessionStorage.getItem('dharti_token');
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   const r = await fetch(`${B}${path}`, { ...init, headers });
   const data = await r.json().catch(() => ({}));

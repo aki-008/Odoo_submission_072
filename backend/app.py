@@ -218,7 +218,7 @@ class LoginIn(BaseModel):
 @app.post("/api/auth/register")
 def register(body: RegisterIn):
     if "@" not in body.email or len(body.password) < 6: raise HTTPException(400, "Valid email and password of at least 6 characters required")
-    if body.role not in ("owner", "manager", "operator", "staff"): raise HTTPException(400, "Invalid role")
+    if body.role not in ("owner", "manager", "operator", "farmer", "staff"): raise HTTPException(400, "Invalid role")
     db = Session()
     if db.query(User).filter(User.email == body.email.lower()).first(): db.close(); raise HTTPException(409, "Account already exists — please log in")
     u = User(name=body.name, email=body.email.lower(), password_hash=hash_pw(body.password), role=body.role)
