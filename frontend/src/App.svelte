@@ -7,6 +7,7 @@
   import type { AuthForm } from './lib/LoginPage.svelte';
   import AgriculturalWatermark from './lib/AgriculturalWatermark.svelte';
   import SeedlingLoader from './lib/SeedlingLoader.svelte';
+  import ManagerPage from './lib/ManagerPage.svelte';
   import type { Lang } from './lib/Navbar.svelte';
 
   let lang = $state<Lang>('en');
@@ -224,6 +225,7 @@
   bind:collapsed={sidebarCollapsed}
   links={[
     { href: '#dashboard', icon: '📊', label: 'Owner dashboard' },
+    { href: '#manager', icon: '🗂️', label: 'Manager desk' },
     { href: '#bookings', icon: '📞', label: 'Booking inbox & queue' },
     { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel' },
     { href: '#tools', icon: '🔧', label: 'Small tools' },
@@ -274,6 +276,13 @@
         </div>
       </div>
     {/if}
+  {/if}
+
+  {#if tab === 'manager'}
+    <ManagerPage
+      {bookings} {machines} {operators} {farmers} {tools} {issues} {spares} {breakdowns} {services} {assign}
+      bighaFactor={BIGHA} {act} refresh={loadAll} go={(t: string) => (tab = t)}
+    />
   {/if}
 
   {#if tab === 'bookings'}

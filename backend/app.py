@@ -131,6 +131,9 @@ def hindi_booking(farmer, service, when, acres):
 def hindi_reminder(farmer, amount, inv_id):
     return (f"नमस्ते {farmer.name} जी, बिल #{inv_id} का ₹{amount:,.0f} बकाया है। "
             f"फसल बिकने पर भुगतान करें। धन्यवाद — धरती एग्री रेंटल्स।")
+def hindi_reschedule(farmer, service, when, reason):
+    return (f"नमस्ते {farmer.name} जी, आपकी बुकिंग का समय बदला गया है: {SERVICES[service]['label']}, "
+            f"नई तारीख़ {when}। कारण: {reason}। धन्यवाद — धरती एग्री रेंटल्स।")
 
 # ---------------- auth (stdlib pbkdf2 + HMAC token, no extra deps) ----------------
 AUTH_SECRET = os.environ.get("AUTH_SECRET", "dharti-dev-secret-change-in-production")
@@ -208,6 +211,9 @@ def _startup():
         if not db.query(User).filter(User.email == "owner@dharti.in").first():
             db.add(User(name="Dharti Owner", email="owner@dharti.in", password_hash=hash_pw("dharti123"), role="owner"))
             db.commit()
+        if not db.query(User).filter(User.email == "manager@dharti.in").first():
+            db.add(User(name="Dharti Manager", email="manager@dharti.in", password_hash=hash_pw("manager123"), role="manager"))
+            db.commit()
     finally: db.close()
 
 class RegisterIn(BaseModel):
@@ -269,6 +275,10 @@ class SpareIn(BaseModel):
     name: str; qty: int = 0; min_qty: int = 1
 class ServiceIn(BaseModel):
     machine_id: int  # record a service now (resets last_service_hours to current meter)
+class RescheduleIn(BaseModel):
+    days: int = 1  # shift the whole slot by N days (rain / other delay)
+    new_start: datetime | None = None  # or move to an explicit new start (duration preserved)
+    reason: str = "Rain delay"
 
 BIGHA_TO_ACRE = 0.27  # Madhya Pradesh bigha ≈ 0.27 acre — district-varying, shown/editable in UI
 
@@ -306,6 +316,7 @@ def bookings(status: str | None = None):
     for i, b in enumerate(rows):
         f = db.get(Farmer, b.farmer_id); fld = db.get(Field, b.field_id) if b.field_id else None
         out.append(d(b, farmer_name=f.name if f else "", village=f.village if f else "",
+                     farmer_phone=f.phone if f else "",
                      field_acres=fld.acres if fld else b.est_qty, queue_position=i + 1,
                      hindi_sms=hindi_booking(f, b.service, b.requested_date, fld.acres if fld else b.est_qty) if f else ""))
     db.close(); return out
@@ -337,6 +348,56 @@ def assign(bid: int, body: AssignIn):
     b.machine_id, b.operator_id = body.machine_id, body.operator_id
     b.scheduled_start, b.scheduled_end, b.status = body.scheduled_start, body.scheduled_end, "scheduled"
     m.status, o.status = "busy", "on_job"; db.commit(); out = d(b); db.close(); return out
+
+def _slot_conflict(db, bid, machine_id, operator_id, start, end):
+    """Same travel-buffer overlap check as assign(), for a proposed new slot."""
+    s, e = start - timedelta(minutes=TRAVEL_BUFFER_MIN), end + timedelta(minutes=TRAVEL_BUFFER_MIN)
+    for other in db.query(Booking).filter(Booking.id != bid, Booking.status.in_(["scheduled", "in_progress", "confirmed"])).all():
+        if other.machine_id == machine_id or other.operator_id == operator_id:
+            if other.scheduled_start and s < other.scheduled_end + timedelta(minutes=TRAVEL_BUFFER_MIN) and other.scheduled_start - timedelta(minutes=TRAVEL_BUFFER_MIN) < e:
+                return "machine" if other.machine_id == machine_id else "operator"
+    return None
+
+def _shift_booking(db, b: Booking, days: int, new_start, reason: str):
+    """Shift one booking, preserving its duration. Returns an error string or None."""
+    if b.scheduled_start and b.scheduled_end:
+        duration = b.scheduled_end - b.scheduled_start
+        start = new_start or (b.scheduled_start + timedelta(days=days))
+        end = start + duration
+        who = _slot_conflict(db, b.id, b.machine_id, b.operator_id, start, end)
+        if who: return f"booking #{b.id}: {who} already booked at the new slot (incl. travel buffer)"
+        b.scheduled_start, b.scheduled_end = start, end
+    else:  # still pending: just move the requested date
+        try: b.requested_date = (date.fromisoformat(b.requested_date) + timedelta(days=days)).isoformat()
+        except (TypeError, ValueError): return f"booking #{b.id}: no valid requested date to shift"
+    b.notes = (b.notes + f" | Rescheduled ({reason})").strip(" |") if b.notes else f"Rescheduled ({reason})"
+    return None
+
+@app.post("/api/bookings/{bid}/reschedule")
+def reschedule(bid: int, body: RescheduleIn):
+    """Manager's rain/delay button: shift one job by N days (or to a new start), duration preserved."""
+    db = Session(); b = db.get(Booking, bid)
+    if not b: raise HTTPException(404, "booking not found")
+    if b.status in ("completed", "cancelled"): db.close(); raise HTTPException(409, f"booking #{bid} is already {b.status} — cannot reschedule")
+    err = _shift_booking(db, b, body.days, body.new_start, body.reason)
+    if err: db.rollback(); db.close(); raise HTTPException(409, f"Conflict: {err}. Pick another day — queue stays fair.")
+    f = db.get(Farmer, b.farmer_id)
+    when = (b.scheduled_start or b.requested_date)
+    out = d(b, hindi_sms=hindi_reschedule(f, b.service, when, body.reason) if f else ""); db.commit(); db.close(); return out
+
+@app.post("/api/bookings/reschedule-today")
+def reschedule_today(body: RescheduleIn):
+    """One tap for a rainy morning: shift every job scheduled today by N days. Conflicting jobs are skipped, not force-moved."""
+    db = Session(); today = datetime.utcnow().date()
+    rows = [b for b in db.query(Booking).filter(Booking.status.in_(["scheduled", "in_progress", "confirmed"])).all()
+            if b.scheduled_start and b.scheduled_start.date() == today]
+    shifted, skipped = [], []
+    for b in rows:
+        err = _shift_booking(db, b, body.days, None, body.reason)
+        (skipped if err else shifted).append(f"#{b.id}" if err else {"id": b.id, "farmer": (db.get(Farmer, b.farmer_id).name if db.get(Farmer, b.farmer_id) else ""), "new_start": b.scheduled_start.isoformat()})
+    db.commit(); db.close()
+    return {"shifted": len(shifted), "skipped": skipped, "days": body.days, "reason": body.reason,
+            "message": f"{len(shifted)} job(s) shifted +{body.days} day(s) ({body.reason}); {len(skipped)} skipped due to conflicts."}
 
 @app.post("/api/bookings/{bid}/status")
 def set_status(bid: int, body: StatusIn):
@@ -450,6 +511,22 @@ def resolve_breakdown(bid: int):
     db = Session(); br = db.get(Breakdown, bid)
     if not br: raise HTTPException(404, "not found")
     br.status = "resolved"; m = db.get(Machine, br.machine_id); m.status = "available"; db.commit(); db.close(); return {"ok": True}
+@app.post("/api/operators/{oid}/status")
+def set_operator_status(oid: int, body: StatusIn):
+    """Manager marks manpower live availability: available | on_job | on_leave."""
+    if body.status not in ("available", "on_job", "on_leave"): raise HTTPException(400, "status must be available, on_job or on_leave")
+    db = Session(); o = db.get(Operator, oid)
+    if not o: raise HTTPException(404, "operator not found")
+    o.status = body.status; db.commit(); out = d(o); db.close(); return out
+
+@app.post("/api/machines/{mid}/status")
+def set_machine_status(mid: int, body: StatusIn):
+    """Manager marks machinery live availability: available | busy | maintenance (breakdown is set via breakdown reports)."""
+    if body.status not in ("available", "busy", "maintenance"): raise HTTPException(400, "status must be available, busy or maintenance")
+    db = Session(); m = db.get(Machine, mid)
+    if not m: raise HTTPException(404, "machine not found")
+    m.status = body.status; db.commit(); out = d(m); db.close(); return out
+
 @app.post("/api/machines/{mid}/service")
 def do_service(mid: int, body: ServiceIn):
     db = Session(); m = db.get(Machine, mid)
