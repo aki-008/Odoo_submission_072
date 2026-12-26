@@ -31,6 +31,7 @@
   let t = $derived(copy[lang]);
 
   let tab = $state('dashboard');
+  let sidebarCollapsed = $state(localStorage.getItem('dharti-sidebar-collapsed') === '1');
   let err = $state(''); let ok = $state('');
   let farmers: any[] = $state([]); let fields: any[] = $state([]); let machines: any[] = $state([]);
   let operators: any[] = $state([]); let bookings: any[] = $state([]); let jobs: any[] = $state([]);
@@ -217,15 +218,18 @@
   {/if}
 {:else}
 <!-- ================= APP (logged in) ================= -->
+<div class="app-shell" class:sidebar-collapsed={sidebarCollapsed}>
 <Navbar
+  variant="sidebar"
+  bind:collapsed={sidebarCollapsed}
   links={[
-    { href: '#dashboard', label: '📊 Owner dashboard' },
-    { href: '#bookings', label: '📞 Booking inbox & queue' },
-    { href: '#jobs', label: '🚜 Field jobs & diesel' },
-    { href: '#tools', label: '🔧 Small tools' },
-    { href: '#maintenance', label: '🛠 Maintenance' },
-    { href: '#billing', label: '🧾 Khata & billing' },
-    { href: '#farmers', label: '👨‍🌾 Farmers & fields' },
+    { href: '#dashboard', icon: '📊', label: 'Owner dashboard' },
+    { href: '#bookings', icon: '📞', label: 'Booking inbox & queue' },
+    { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel' },
+    { href: '#tools', icon: '🔧', label: 'Small tools' },
+    { href: '#maintenance', icon: '🛠', label: 'Maintenance' },
+    { href: '#billing', icon: '🧾', label: 'Khata & billing' },
+    { href: '#farmers', icon: '👨‍🌾', label: 'Farmers & fields' },
   ]}
   activeHref={'#' + tab}
   onNavigate={(link) => (tab = link.href.slice(1))}
@@ -235,9 +239,10 @@
   {lang}
   onLangChange={(l) => (lang = l)}
 />
-<p style="margin:0;padding:.6rem 1.25rem 0;color:var(--muted);font-size:.88rem">From the first call to the last payment after harvest. No GST on machine hire.</p>
+<div class="app-body">
+<p class="app-tagline">From the first call to the last payment after harvest. No GST on machine hire.</p>
 
-<main style="max-width:1180px;margin:0 auto;padding:1rem;display:grid;gap:1rem">
+<main class="app-main">
   {#if err}<div class="err">{err}</div>{/if}{#if ok}<div class="ok">{ok}</div>{/if}
 
   {#if tab === 'dashboard'}
@@ -439,9 +444,19 @@
   {/if}
 </main>
 <Footer variant="app" {lang} />
+</div>
+</div>
 {/if}
 
 <style>
+  /* App shell: content shifts beside the collapsible sidebar (widths match Navbar.svelte). */
+  .app-shell { --sidebar-width: 264px; }
+  .app-shell.sidebar-collapsed { --sidebar-width: 76px; }
+  .app-body { margin-left: var(--sidebar-width); min-height: 100vh; display: flex; flex-direction: column; transition: margin-left .25s ease; }
+  .app-main { flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 1rem; display: grid; gap: 1rem; align-content: start; }
+  .app-tagline { margin: 0; padding: .6rem 1.25rem 0; color: var(--muted); font-size: .88rem; }
+  @media (max-width: 860px) { .app-body { margin-left: 0; } }
+
   .hero { position: relative; overflow: hidden; min-height: 600px; display: grid; align-items: center; isolation: isolate; }
   .hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 58%; z-index: -2; }
   .hero-overlay { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(15,42,29,.93) 0%, rgba(23,61,43,.80) 42%, rgba(23,61,43,.35) 75%, rgba(23,61,43,.12) 100%); }
