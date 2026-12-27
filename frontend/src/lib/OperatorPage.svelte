@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { api, inr } from './api';
 
@@ -79,23 +80,23 @@
     return { elapsed, stuck, working: Math.max(0, elapsed - stuck) };
   }
 
-  // ---- ▶ Start meter / ⏸ Stuck / ⏹ Stop meter ----
+  // ----  Start meter / ⏸ Stuck / ⏹ Stop meter ----
   let startMeters = $state<Record<number, number>>({});
   let endMeters = $state<Record<number, number>>({});
   const startMeterFor = (b: any) => startMeters[b.id] ?? machine(b.machine_id)?.hour_meter ?? 0;
   const endMeterFor = (s: any) => endMeters[s.id] ?? machine(s.machine_id)?.hour_meter ?? s.start_meter ?? 0;
   async function startMeter(b: any) {
     await act(() => api.post('/api/job-sessions', { booking_id: b.id, start_meter: Number(startMeterFor(b)) }),
-      `▶ Meter started for job #${b.id} — timer running, all the best!`);
+      ` Meter started for job #${b.id} — timer running, all the best!`);
   }
   async function toggleStuck(s: any) {
     const action = s.status === 'stuck' ? 'stop' : 'start';
     await act(() => api.post(`/api/job-sessions/${s.id}/stuck`, { action }),
-      action === 'start' ? '⏸ Marked stuck — this time will NOT be billed' : '▶ Resumed — stuck time excluded from the bill ✓');
+      action === 'start' ? 'Marked stuck — this time will NOT be billed' : 'Resumed — stuck time excluded from the bill ✓');
   }
   async function stopMeter(s: any) {
     await act(() => api.post(`/api/job-sessions/${s.id}/stop`, { end_meter: Number(endMeterFor(s)) }),
-      '⏹ Meter stopped — now add acres, field photo and farmer confirmation below');
+      'Meter stopped — now add acres, field photo and farmer confirmation below');
   }
   function scrollToLive() {
     document.getElementById('operator-live')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -158,7 +159,7 @@
     }, 'Job completed — bill created ✓');
   }
 
-  // ---- ⛽ diesel: quick entry against the running job + yard fills ----
+  // ----  diesel: quick entry against the running job + yard fills ----
   let quickDiesel = $state({ litres: 0, cost: 0 });
   async function logQuickDiesel(s: any) {
     await act(async () => {
@@ -167,7 +168,7 @@
       const r = await api.post('/api/diesel', { machine_id: s.machine_id, booking_id: s.booking_id, litres: Number(quickDiesel.litres), cost });
       quickDiesel = { litres: 0, cost: 0 };
       return r;
-    }, '⛽ Diesel logged against this job ✓');
+    }, ' Diesel logged against this job ✓');
   }
   let diesel = $state({ machine_id: 0, booking_id: 0, litres: 0, cost: 0 });
   async function logDiesel(e: Event) {
@@ -195,14 +196,14 @@
       const r = await api.post('/api/breakdowns', { machine_id: Number(bd.machine_id), description: bd.description.trim() || 'Breakdown reported by operator from the field' });
       bd = { machine_id: bd.machine_id, description: '' };
       return r;
-    }, '🚨 Breakdown reported — mechanic notified');
+    }, ' Breakdown reported — mechanic notified');
   }
 </script>
 
 <div style="display:grid;gap:1rem">
   <div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">
     <div>
-      <h2 style="margin:0">🚜 Operator dashboard</h2>
+      <h2 style="margin:0"><Icon symbol="🚜" /> Operator dashboard</h2>
       <small style="color:var(--muted)">{me ? `${me.name} · ${inr(me.hourly_wage)}/hr` : 'Your jobs only'} — start the meter, mark stuck time, stop, then photo + farmer confirm to bill.</small>
     </div>
     <span style="flex:1"></span>
@@ -222,7 +223,7 @@
       <div class="card"><small>Running now</small><h2 style="margin:.2rem 0">{liveSession ? (liveSession.status === 'stopped' ? '⏹ stopped' : liveSession.status === 'stuck' ? '⏸ stuck' : '▶ running') : '—'}</h2><small>{liveSession ? `job #${liveSession.booking_id} · ${liveSession.farmer_name}` : 'no live meter — start a job below'}</small></div>
       <div class="card"><small>Earned today</small><h2 style="margin:.2rem 0">{inr(todayEarned)}</h2><small>{todayHours.toFixed(1)}h · {todayAcres.toFixed(1)} acres · salary due {inr(me.salary_due ?? 0)}</small></div>
       <div class="card"><small>My status</small><h2 style="margin:.2rem 0"><span class="pill {me.status === 'on_leave' ? 'grey' : me.status === 'on_job' ? 'amber' : ''}">{me.status.replace('_', ' ')}</span></h2>
-        <small>{me.phone ? `📞 ${me.phone}` : 'no phone on file'} · {totalHours.toFixed(1)}h total · {dieselLitres.toFixed(1)}L diesel</small>
+        <small>{#if me.phone}<Icon symbol="📞" size={13} /> {me.phone}{:else}no phone on file{/if} · {totalHours.toFixed(1)}h total · {dieselLitres.toFixed(1)}L diesel</small>
         <div style="margin-top:.4rem">
           {#if me.status === 'on_leave'}
             <button class="btn ghost" onclick={() => setMyStatus('available')}>I'm back — available</button>
@@ -241,7 +242,7 @@
       {@const sb = bookings.find((x: any) => x.id == s.booking_id)}
       <div class="card" id="operator-live" style="border:2px solid {s.status === 'stuck' ? 'var(--red)' : 'var(--agri)'}">
         <h3 style="margin-top:0">
-          {#if s.status === 'stuck'}⏸ STUCK — timer excluded from bill{:else if s.status === 'stopped'}⏹ Meter stopped — finish the job{:else}🔴 LIVE — meter running{/if}
+          {#if s.status === 'stuck'}⏸ STUCK — timer excluded from bill{:else if s.status === 'stopped'}⏹ Meter stopped — finish the job{:else}<Icon symbol="🔴" /> LIVE — meter running{/if}
           <small>· Job #{s.booking_id} {s.farmer_name} ({s.village}) · {services[s.service]?.label ?? s.service} · {s.machine_name}</small>
         </h3>
         <div class="grid cols3" style="text-align:center">
@@ -255,7 +256,7 @@
             {#if s.status === 'running'}
               <button class="btn amber" onclick={() => toggleStuck(s)}>⏸ I'm stuck (wet soil / waiting)</button>
             {:else}
-              <button class="btn" onclick={() => toggleStuck(s)}>▶ Resume work</button>
+              <button class="btn" onclick={() => toggleStuck(s)}><Icon symbol="▶" /> Resume work</button>
             {/if}
             <span><label for="op-end-meter-{s.id}">End hour-meter</label>
               <input id="op-end-meter-{s.id}" type="number" step="0.1" style="width:150px" value={endMeterFor(s)}
@@ -266,7 +267,7 @@
         {/if}
 
         <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;border-top:1px solid var(--line);padding-top:.7rem;margin-top:.4rem">
-          <span><label for="op-q-litres">⛽ Diesel fill — litres</label>
+          <span><label for="op-q-litres"><Icon symbol="⛽" /> Diesel fill — litres</label>
             <input id="op-q-litres" type="number" step="0.1" style="width:120px" bind:value={quickDiesel.litres} placeholder="20" /></span>
           <span><label for="op-q-cost">Cost ₹ (blank = litres × ₹{DIESEL_RATE})</label>
             <input id="op-q-cost" type="number" style="width:150px" bind:value={quickDiesel.cost} placeholder={quickDiesel.litres ? String(Math.round(quickDiesel.litres * DIESEL_RATE)) : 'auto'} /></span>
@@ -283,9 +284,9 @@
               <span><label for="op-c-diesel">Diesel used this job (litres)</label>
                 <input id="op-c-diesel" type="number" step="0.1" bind:value={completion.diesel_litres} /></span>
             </div>
-            <label for="op-c-photo">📷 Photo of finished field</label>
+            <label for="op-c-photo"><Icon symbol="📷" /> Photo of finished field</label>
             <input id="op-c-photo" type="file" accept="image/*" capture="environment" onchange={onPhoto} />
-            {#if photoData}<img src={photoData} alt="Finished field" style="width:100%;max-width:320px;border-radius:12px;margin-top:.4rem;border:1px solid var(--line)" />{/if}
+            {#if photoData}<img src={photoData} alt="Finished field" style="width:100%;max-width:320px;border-radius: 0;margin-top:.4rem;border:1px solid var(--line)" />{/if}
             <label for="op-c-photof">…or photo file name</label>
             <input id="op-c-photof" bind:value={completion.photo_name} placeholder="field-photo.jpg" />
             <label for="op-c-confirm-name">Farmer's name (confirmation)</label>
@@ -294,19 +295,20 @@
               <input type="checkbox" style="width:auto;min-height:0" bind:checked={completion.farmer_confirmed} />
               <span><b>Farmer confirmed ✓</b> — farmer has seen hours/acres and agreed (required to bill)</span>
             </label>
-            <button class="btn" style="margin-top:.6rem" onclick={() => completeSession(s)}>✅ Complete job & bill</button>
+            <button class="btn" style="margin-top:.6rem" onclick={() => completeSession(s)}><Icon symbol="✅" /> Complete job & bill</button>
             <small> Completing releases the machine & marks this job done.</small>
           </div>
         {/if}
       </div>
     {:else}
-      <div class="card">▶ <b>No meter running.</b> Open one of today's jobs below, enter the machine's hour-meter reading and tap <b>Start meter</b> — then use <b>⏸ I'm stuck</b> whenever time shouldn't be billed (wet black soil, waiting), and <b>⏹ Stop meter</b> when done.</div>
+      <div class="card"><Icon symbol="▶" /> <b>No meter running.</b> Open one of today's jobs below, enter the machine's hour-meter reading and tap <b>Start meter</b> — then use <b>⏸ I'm stuck</b> whenever time shouldn't be billed (wet black soil, waiting), and <b>⏹ Stop meter</b> when done.</div>
     {/if}
 
     <!-- ================= TODAY'S JOBS ================= -->
     <div class="grid cols2">
       <div class="card">
-        <h3 style="margin-top:0">🗓️ Today's jobs ({todayJobs.length + overdueJobs.length})</h3>
+        <h3 style="margin-top:0"><Icon symbol="🗓️" /> Today's jobs ({todayJobs.length + overdueJobs.length})</h3>
+        <p class="sec-desc">Assigned jobs in order — start the meter when you reach the field.</p>
         {#each [...overdueJobs, ...todayJobs] as b (b.id)}
           {@const svc = services[b.service]}
           {@const sess = sessionFor(b.id)}
@@ -317,18 +319,18 @@
             <span class="pill {sess?.status === 'stuck' ? 'red' : sess ? 'amber' : b.status === 'in_progress' ? 'amber' : 'grey'}">{sess ? sess.status : b.status.replace('_', ' ')}</span>
             <p style="margin:.25rem 0"><small>{fmt(b.scheduled_start)} → {fmt(b.scheduled_end)} · {b.village} · {b.crop}</small></p>
             <p style="margin:.25rem 0"><b>{svc?.label ?? b.service}</b> · {b.field_acres || b.est_qty || 0} acres · Machine: {machineName(b.machine_id)} (meter {machine(b.machine_id)?.hour_meter ?? '—'}h)</p>
-            <p style="margin:.25rem 0"><small>{#if b.farmer_phone}<a href="tel:{phoneDigits(b.farmer_phone)}">📞 {b.farmer_phone}</a> · <a href="https://wa.me/91{phoneDigits(b.farmer_phone).replace(/\D/g, '')}" target="_blank" rel="noreferrer">WhatsApp</a>{:else}no phone on record{/if}</small></p>
+            <p style="margin:.25rem 0"><small>{#if b.farmer_phone}<a href="tel:{phoneDigits(b.farmer_phone)}"><Icon symbol="📞" /> {b.farmer_phone}</a> · <a href="https://wa.me/91{phoneDigits(b.farmer_phone).replace(/\D/g, '')}" target="_blank" rel="noreferrer">WhatsApp</a>{:else}no phone on record{/if}</small></p>
             {#if b.notes}<p style="margin:.2rem 0"><small>Note: {b.notes}</small></p>{/if}
             {#if !sess}
               <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:end;margin-top:.35rem">
                 <span><label for="op-start-{b.id}">Start hour-meter</label>
                   <input id="op-start-{b.id}" type="number" step="0.1" style="width:140px" value={startMeterFor(b)}
                     onchange={(e) => (startMeters[b.id] = Number(e.currentTarget.value))} /></span>
-                <button class="btn" disabled={!!liveSession} onclick={() => startMeter(b)}>▶ Start meter</button>
+                <button class="btn" disabled={!!liveSession} onclick={() => startMeter(b)}><Icon symbol="▶" /> Start meter</button>
                 {#if liveSession}<small>finish job #{liveSession.booking_id} first</small>{/if}
               </div>
             {:else if mineLive}
-              <button class="btn ghost" style="margin-top:.35rem" onclick={scrollToLive}>🔴 {sess.status} — open live meter ↑</button>
+              <button class="btn ghost" style="margin-top:.35rem" onclick={scrollToLive}><Icon symbol="🔴" /> {sess.status} — open live meter ↑</button>
             {/if}
           </div>
         {:else}
@@ -347,9 +349,9 @@
               {#if !sessU}
                 <span style="display:inline-flex;gap:.3rem;align-items:center;margin-top:.25rem">Start meter
                   <input type="number" step="0.1" style="width:100px;min-height:36px" value={startMeterFor(b)} onchange={(e) => (startMeters[b.id] = Number(e.currentTarget.value))} aria-label="Start hour-meter" />
-                  <button class="btn ghost" style="min-height:36px" disabled={!!liveSession} onclick={() => startMeter(b)}>▶ Start</button></span>
+                  <button class="btn ghost" style="min-height:36px" disabled={!!liveSession} onclick={() => startMeter(b)}><Icon symbol="▶" /> Start</button></span>
               {:else if liveSession?.id === sessU.id}
-                <button class="btn ghost" style="margin-top:.25rem" onclick={scrollToLive}>🔴 {sessU.status} — open live meter ↑</button>
+                <button class="btn ghost" style="margin-top:.25rem" onclick={scrollToLive}><Icon symbol="🔴" /> {sessU.status} — open live meter ↑</button>
               {/if}
             </div>
           {/each}
@@ -359,7 +361,8 @@
       <div style="display:grid;gap:1rem;align-content:start">
         <!-- yard / spare diesel -->
         <form class="card" onsubmit={logDiesel}>
-          <h3 style="margin-top:0">⛽ Diesel fill (yard / spare)</h3>
+          <h3 style="margin-top:0"><Icon symbol="⛽" /> Diesel fill (yard / spare)</h3>
+          <p class="sec-desc">Log yard diesel against a machine so running costs stay accurate.</p>
           <label for="op-d-machine">Machine</label>
           <select id="op-d-machine" bind:value={diesel.machine_id} required><option value={0}>— select machine —</option>{#each machines as m}<option value={m.id}>{m.name}</option>{/each}</select>
           <label for="op-d-booking">Job / booking (optional)</label>
@@ -376,7 +379,8 @@
 
         <!-- breakdown -->
         <form class="card" onsubmit={reportBreakdown}>
-          <h3 style="margin-top:0">🚨 Report breakdown</h3>
+          <h3 style="margin-top:0"><Icon symbol="🚨" /> Report breakdown</h3>
+          <p class="sec-desc">Alert the mechanic instantly and let waiting farmers know.</p>
           <label for="op-bd-machine">Machine</label>
           <select id="op-bd-machine" bind:value={bd.machine_id} required>
             <option value={0}>— select machine —</option>
@@ -392,13 +396,14 @@
 
     <div class="grid cols2">
       <div class="card">
-        <h3 style="margin-top:0">✅ My completed jobs ({myJobs.length})</h3>
+        <h3 style="margin-top:0"><Icon symbol="✅" /> My completed jobs ({myJobs.length})</h3>
+        <p class="sec-desc">Finished work with billable hours, acres covered and earnings.</p>
         <table><thead><tr><th>Job</th><th>Meter / hours</th><th>Acres</th><th>Photo</th><th>Confirmed</th><th>Amount</th></tr></thead><tbody>
           {#each myJobs as j}
             <tr><td>#{j.booking_id}<br><small>{fmt(j.created_at)}</small></td>
-              <td><small>{j.start_meter}→{j.end_meter}h</small><br>{j.hours}h{#if j.stuck_hours} <small>({j.stuck_hours}h stuck out)</small>{/if}{#if j.diesel_litres}<br><small>⛽ {j.diesel_litres}L</small>{/if}</td>
+              <td><small>{j.start_meter}→{j.end_meter}h</small><br>{j.hours}h{#if j.stuck_hours} <small>({j.stuck_hours}h stuck out)</small>{/if}{#if j.diesel_litres}<br><small><Icon symbol="⛽" /> {j.diesel_litres}L</small>{/if}</td>
               <td>{j.area_acres}</td>
-              <td>{#if j.photo_data}<img src={j.photo_data} alt={j.photo_name || 'Field photo'} style="width:64px;height:48px;object-fit:cover;border-radius:6px" />{:else}{j.photo_name || '—'}{/if}</td>
+              <td>{#if j.photo_data}<img src={j.photo_data} alt={j.photo_name || 'Field photo'} style="width:64px;height:48px;object-fit:cover;border-radius: 0" />{:else}{j.photo_name || '—'}{/if}</td>
               <td>{j.farmer_confirmed ? '✓' : '—'}</td><td>{inr(j.amount)}</td></tr>
           {:else}
             <tr><td colspan="6">No completed jobs yet — start a meter above, then stop &amp; complete it with photo + farmer confirm.</td></tr>
@@ -407,13 +412,14 @@
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0">🧾 My recent activity</h3>
+        <h3 style="margin-top:0"><Icon symbol="🧾" /> My recent activity</h3>
+        <p class="sec-desc">Your logins, jobs, leaves and salary history in one place.</p>
         {#each myActivity as l}
           <p style="margin:.35rem 0"><small>{fmt(l.at)} · <b>{l.kind}</b> — {l.detail}</small></p>
         {:else}
           <p><small>Logins, meter starts/stops, stuck marks, completions and salary payments will appear here.</small></p>
         {/each}
-        <p>🍃 <b>Stubble rule:</b> completing a Combine Harvester job automatically suggests a <b>Straw Reaper</b> booking for the farmer — burning stubble can cost them Kisan Samman Nidhi &amp; MSP sales for a year.</p>
+        <p><Icon symbol="🍃" /> <b>Stubble rule:</b> completing a Combine Harvester job automatically suggests a <b>Straw Reaper</b> booking for the farmer — burning stubble can cost them Kisan Samman Nidhi &amp; MSP sales for a year.</p>
       </div>
     </div>
   {/if}

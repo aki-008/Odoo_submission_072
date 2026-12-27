@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   interface NavLink { href: string; label: string; icon?: string }
   export type Lang = 'en' | 'hi';
 
@@ -75,7 +76,7 @@
 {#if variant === 'sidebar'}
   <!-- Slim top bar: only shown on small screens, where the sidebar is a drawer. -->
   <div class="side-topbar">
-    <button class="toggle" aria-label="Toggle sidebar" aria-expanded={mobileOpen} aria-controls="app-sidebar" onclick={() => (mobileOpen = !mobileOpen)}>{mobileOpen ? '✕' : '☰'}</button>
+    <button class="toggle" aria-label="Toggle sidebar" aria-expanded={mobileOpen} aria-controls="app-sidebar" onclick={() => (mobileOpen = !mobileOpen)}>{#if mobileOpen}<Icon symbol="✕" size={20} />{:else}<Icon symbol="☰" size={20} />{/if}</button>
     <a class="brand" href="#top" onclick={() => (active = '#top')}><span class="logo-wrap">{@html logoSvg}</span><span>{brand}</span></a>
   </div>
 
@@ -96,7 +97,7 @@
           title={collapsed ? linkText(link) : undefined}
           onclick={(e) => { if (onNavigate) e.preventDefault(); go(link); }}
         >
-          <span class="side-icon" aria-hidden="true">{linkIcon(link)}</span>
+          <span class="side-icon" aria-hidden="true"><Icon symbol={linkIcon(link)} size={18} /></span>
           <span class="side-label">{linkText(link)}</span>
         </a>
       {/each}
@@ -109,7 +110,7 @@
       </div>
 
       {#if onDemo}
-        <button class="btn ghost side-demo" title={collapsed ? t.demo : undefined} onclick={() => { mobileOpen = false; onDemo(); }}><span aria-hidden="true">▶</span><span class="side-label">{t.demo}</span></button>
+        <button class="btn ghost side-demo" title={collapsed ? t.demo : undefined} onclick={() => { mobileOpen = false; onDemo(); }}><span aria-hidden="true"><Icon symbol="▶" /></span><span class="side-label">{t.demo}</span></button>
       {/if}
       {#if userLabel}
         <div class="side-user" title={userLabel}>
@@ -117,7 +118,7 @@
           <span class="side-label user-label">{userLabel}</span>
         </div>
       {/if}
-      <a class="btn cta side-logout" href={ctaHref} title={collapsed ? (ctaLabel ?? t.cta) : undefined} onclick={(e) => { mobileOpen = false; if (onCta) { e.preventDefault(); onCta(); } else active = ctaHref; }}><span aria-hidden="true">🚪</span><span class="side-label">{ctaLabel ?? t.cta}</span></a>
+      <a class="btn cta side-logout" href={ctaHref} title={collapsed ? (ctaLabel ?? t.cta) : undefined} onclick={(e) => { mobileOpen = false; if (onCta) { e.preventDefault(); onCta(); } else active = ctaHref; }}><span aria-hidden="true"><Icon symbol="🚪" /></span><span class="side-label">{ctaLabel ?? t.cta}</span></a>
     </div>
   </aside>
 {:else}
@@ -127,11 +128,11 @@
     <span>{brand}</span>
   </a>
 
-  <button class="toggle" aria-label="Toggle navigation" aria-expanded={open} onclick={() => (open = !open)}>{open ? '✕' : '☰'}</button>
+  <button class="toggle" aria-label="Toggle navigation" aria-expanded={open} onclick={() => (open = !open)}>{#if open}<Icon symbol="✕" size={20} />{:else}<Icon symbol="☰" size={20} />{/if}</button>
 
   <nav class="links {open ? 'open' : ''}" aria-label="Landing page">
     {#each navLinks as link}
-      <a class:active={(activeHref ?? active) === link.href} href={link.href} onclick={(e) => { if (onNavigate) e.preventDefault(); go(link); }}>{#if link.icon}<span aria-hidden="true">{link.icon} </span>{/if}{link.label}</a>
+      <a class:active={(activeHref ?? active) === link.href} href={link.href} onclick={(e) => { if (onNavigate) e.preventDefault(); go(link); }}>{#if link.icon}<span aria-hidden="true"><Icon symbol={link.icon} size={16} /> </span>{/if}{link.label}</a>
     {/each}
 
     <div class="lang-switch" role="group" aria-label="Language">
@@ -140,7 +141,7 @@
     </div>
 
     {#if onDemo}
-      <button class="btn ghost" onclick={() => { open = false; onDemo(); }}>▶ {t.demo}</button>
+      <button class="btn ghost" onclick={() => { open = false; onDemo(); }}><Icon symbol="▶" /> {t.demo}</button>
     {/if}
     {#if userLabel}<span class="user-label">{userLabel}</span>{/if}
     <a class="btn cta" href={ctaHref} onclick={(e) => { open = false; if (onCta) { e.preventDefault(); onCta(); } else active = ctaHref; }}>{ctaLabel ?? t.cta}</a>
@@ -160,15 +161,15 @@
   .logo-wrap { display: inline-flex; flex: none; }
   .logo-wrap :global(svg) { width: 34px; height: 34px; flex: none; }
   .links { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
-  .links a:not(.btn) { color: var(--ink, #202820); text-decoration: none; font-weight: 550; padding: .65rem .2rem; border-radius: 8px; transition: color .2s ease; }
+  .links a:not(.btn) { color: var(--ink, #202820); text-decoration: none; font-weight: 550; padding: .65rem .2rem; border-radius: 0; transition: color .2s ease; }
   .links a:not(.btn):hover, .links a:not(.btn).active { color: var(--agri, #328451); }
   .links a.active { box-shadow: inset 0 -2px 0 var(--agri, #328451); }
   .cta { text-decoration: none; }
   .user-label { color: var(--muted, #858E87); font-size: .88rem; font-weight: 600; white-space: nowrap; }
-  .lang-switch { display: inline-flex; border: 1px solid var(--border, #E5EAE4); border-radius: 999px; overflow: hidden; background: var(--soft, #F2F4F1); }
+  .lang-switch { display: inline-flex; border: 1px solid var(--border, #E5EAE4); border-radius: 0; overflow: hidden; background: var(--soft, #F2F4F1); }
   .lang-switch button { min-height: 44px; padding: .45rem .8rem; border: 0; background: transparent; font-weight: 600; color: var(--muted, #858E87); transition: background .2s ease, color .2s ease; }
   .lang-switch button.active { background: var(--agri, #328451); color: #fff; }
-  .toggle { display: none; min-width: 44px; min-height: 44px; background: var(--white, #fff); border: 1px solid var(--border, #E5EAE4); color: var(--forest, #173D2B); border-radius: 10px; font-size: 1.05rem; }
+  .toggle { display: none; min-width: 44px; min-height: 44px; background: var(--white, #fff); border: 1px solid var(--border, #E5EAE4); color: var(--forest, #173D2B); border-radius: 0; font-size: 1.05rem; }
   @media (max-width: 640px) {
     .toggle { display: block; }
     .links { display: none; width: 100%; }
@@ -189,10 +190,10 @@
   }
   .sidebar.collapsed { width: 76px; }
   .side-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-  .collapse-btn { flex: none; margin-left: auto; width: 36px; height: 36px; border: 1px solid var(--border, #E5EAE4); border-radius: 999px; background: var(--soft, #F2F4F1); color: var(--forest, #173D2B); font-size: 1.05rem; line-height: 1; }
+  .collapse-btn { flex: none; margin-left: auto; width: 36px; height: 36px; border: 1px solid var(--border, #E5EAE4); border-radius: 0; background: var(--soft, #F2F4F1); color: var(--forest, #173D2B); font-size: 1.05rem; line-height: 1; }
   .collapse-btn:hover { background: var(--mint, #EAF3EB); }
   .side-nav { display: flex; flex-direction: column; gap: .25rem; margin-top: 1.1rem; flex: 1; overflow-y: auto; }
-  .side-nav a { display: flex; align-items: center; gap: .7rem; min-height: 44px; padding: .6rem .7rem; border-radius: 10px; color: var(--ink, #202820); text-decoration: none; font-weight: 550; transition: background .2s ease, color .2s ease; }
+  .side-nav a { display: flex; align-items: center; gap: .7rem; min-height: 44px; padding: .6rem .7rem; border-radius: 0; color: var(--ink, #202820); text-decoration: none; font-weight: 550; transition: background .2s ease, color .2s ease; }
   .side-nav a:hover { background: var(--mint, #EAF3EB); }
   .side-nav a.active { background: var(--mint, #EAF3EB); color: var(--agri, #328451); box-shadow: inset 3px 0 0 var(--agri, #328451); }
   .side-icon { flex: none; width: 24px; text-align: center; font-size: 1.05rem; }
@@ -200,7 +201,7 @@
   .side-foot .lang-switch { align-self: flex-start; }
   .side-user { display: flex; align-items: center; gap: .55rem; min-width: 0; }
   .side-user .user-label { white-space: normal; line-height: 1.3; overflow-wrap: anywhere; }
-  .avatar { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 999px; background: var(--mint, #EAF3EB); color: var(--forest, #173D2B); font-weight: 700; font-size: .85rem; }
+  .avatar { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 0; background: var(--mint, #EAF3EB); color: var(--forest, #173D2B); font-weight: 700; font-size: .85rem; }
   .side-logout, .side-demo { gap: .55rem; }
   /* collapsed rail: icons only */
   .sidebar.collapsed .side-label { display: none; }

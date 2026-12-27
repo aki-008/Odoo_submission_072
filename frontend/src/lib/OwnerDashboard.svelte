@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
   import { api, inr } from './api';
   import AdminPanel from './AdminPanel.svelte';
@@ -52,7 +53,7 @@
 
 <div style="display:grid;gap:1rem">
   <div>
-    <h2 style="margin:0">👑 Owner dashboard</h2>
+    <h2 style="margin:0"><Icon symbol="👑" /> Owner dashboard</h2>
     <small style="color:var(--muted)">Core owner work only — profit, logins, fleet utilisation, khata and subsidy. Day-to-day operations belong to the manager desk.</small>
   </div>
 
@@ -60,7 +61,7 @@
 
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
     {#each ['today', 'week', 'season'] as p}<button class="btn {period === p ? '' : 'ghost'}" onclick={() => setPeriod(p)}>{p}</button>{/each}
-    <button class="btn ghost" onclick={copyShare}>📋 Copy share summary</button>
+    <button class="btn ghost" onclick={copyShare}><Icon symbol="📋" /> Copy share summary</button>
     <button class="btn ghost" onclick={downloadCsv}>⬇ Machine CSV</button>
     <button class="btn ghost" onclick={async () => { await refresh(); await loadProfit(); }}>↻ Refresh</button>
   </div>
@@ -78,7 +79,8 @@
 
   <!-- profit per month (compact: last 6 months) -->
   <div class="card">
-    <h3 style="margin-top:0">📈 Profit per month</h3>
+    <h3 style="margin-top:0"><Icon symbol="📈" /> Profit per month</h3>
+    <p class="sec-desc">Income minus diesel and operator pay, month by month for the last year.</p>
     <p><small>Profit = billed income − diesel cost (est. ₹95/L) − operator pay earned. Collected = cash/UPI/mandi actually received.</small></p>
     {#if profit}
       <table>
@@ -97,28 +99,31 @@
 
   <div class="grid cols2">
     <!-- busy / idle summary -->
-    <div class="card"><h3 style="margin-top:0">🚜 Busy & idle</h3>
+    <div class="card"><h3 style="margin-top:0"><Icon symbol="🚜" /> Busy & idle</h3>
+    <p class="sec-desc">How the fleet is being used this period, machine by machine.</p>
       <p><small>Machines</small><br /><b>{busyMachines} busy</b> · {idleMachines} idle · {brokenMachines} broken <small>(of {machines.length})</small></p>
       <p><small>Operators</small><br /><b>{busyOps} on job</b> · {idleOps} idle · {leaveOps} on leave <small>(of {operators.length})</small></p>
     </div>
     <!-- operator pay -->
-    <div class="card"><h3 style="margin-top:0">👷 Operator pay ({period})</h3>
+    <div class="card"><h3 style="margin-top:0"><Icon symbol="👷" /> Operator pay ({period})</h3>
+    <p class="sec-desc">Earnings owed per operator for the hours they have recorded.</p>
       {#if dash}{#each dash.operator_pay as o}<p>{o.operator} — {inr(o.pay)}</p>{:else}<p>No completed jobs yet this period.</p>{/each}{/if}
     </div>
   </div>
 
   <!-- manager & operator logins (owner's core duty) -->
   <div class="card">
-    <h3 style="margin-top:0">🔐 Manager & operator logins</h3>
+    <h3 style="margin-top:0"><Icon symbol="🔐" /> Manager & operator logins</h3>
     <p><small>Only farmers can self-signup — create every manager and operator login ID + password here.</small></p>
     <AdminPanel {user} {act} refresh={refresh} />
   </div>
 
   <!-- alerts -->
-  <div class="card"><h3 style="margin-top:0">🚨 Alerts</h3>
-    {#if serviceDue.length}<p>⚠ Service due: {serviceDue.join(', ')}</p>{/if}
-    {#if openBreakdowns.length}<p>🚨 Breakdowns open: {openBreakdowns.join(', ')}</p>{/if}
-    {#if lowSpares.length}<p>📦 Low spares: {lowSpares.join(', ')}</p>{/if}
-    {#if !serviceDue.length && !openBreakdowns.length && !lowSpares.length}<p>✅ No service, breakdown or spare alerts.</p>{/if}
+  <div class="card"><h3 style="margin-top:0"><Icon symbol="🚨" /> Alerts</h3>
+  <p class="sec-desc">Service due, breakdowns and low spares that need action.</p>
+    {#if serviceDue.length}<p><Icon symbol="⚠" /> Service due: {serviceDue.join(', ')}</p>{/if}
+    {#if openBreakdowns.length}<p><Icon symbol="🚨" /> Breakdowns open: {openBreakdowns.join(', ')}</p>{/if}
+    {#if lowSpares.length}<p><Icon symbol="📦" /> Low spares: {lowSpares.join(', ')}</p>{/if}
+    {#if !serviceDue.length && !openBreakdowns.length && !lowSpares.length}<p><Icon symbol="✅" /> No service, breakdown or spare alerts.</p>{/if}
   </div>
 </div>

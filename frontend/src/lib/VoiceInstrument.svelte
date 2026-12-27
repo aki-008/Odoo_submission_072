@@ -66,6 +66,6 @@
   aria-label="Voice instrument — bot ki awaaz ka level"></canvas>
 
 <style>
-  .voice-orb { width: 100%; height: 172px; display: block; border-radius: 16px; cursor: pointer; }
+  .voice-orb { width: 100%; height: 172px; display: block; border-radius: 0; cursor: pointer; }
   .voice-orb:focus-visible { outline: 2px solid var(--agri); outline-offset: 2px; }
 </style>

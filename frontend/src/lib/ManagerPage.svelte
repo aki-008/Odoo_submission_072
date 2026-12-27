@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { api, inr } from './api';
 
@@ -24,16 +25,17 @@
   const machineName = (id: number) => machines.find((m: any) => m.id == id)?.name ?? '—';
   const operatorName = (id: number) => operators.find((o: any) => o.id == id)?.name ?? '—';
   const fmt = (iso: string) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
+  const fmtDate = (iso: string) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
   const serviceDue = $derived(machines.filter((m: any) => m.service_due));
   const openBreakdowns = $derived(breakdowns.filter((b: any) => b.status !== 'resolved'));
   const lowSpares = $derived(spares.filter((s: any) => s.low));
   const overdueTools = $derived(issues.filter((i: any) => i.overdue && !i.returned_at));
-  const sourceIcon: Record<string, string> = { call: '📞 Call', missed_call: '☎️ Missed call', whatsapp: '💬 WhatsApp', walkin: '🚶 Walk-in', app: '📱 App' };
+  const sourceIcon: Record<string, string> = { call: ' Call', missed_call: ' Missed call', whatsapp: ' WhatsApp', walkin: ' Walk-in', app: ' App' };
 
   function copyText(text: string, label: string) { navigator.clipboard?.writeText(text); act(async () => ({}), label + ' copied ✓'); }
   function todaysSummary() {
-    return ['Dharti — today\'s schedule:', ...(todaysJobs.length ? todaysJobs.map((b: any) => `• ${fmt(b.scheduled_start)} — ${machineName(b.machine_id)} + ${operatorName(b.operator_id)} → ${b.farmer_name} (${b.village})`) : ['• No jobs scheduled today'])].join('\n');
+    return ["Dharti — today's schedule:", ...(todaysJobs.length ? todaysJobs.map((b: any) => `• ${fmt(b.scheduled_start)} — ${machineName(b.machine_id)} + ${operatorName(b.operator_id)} → ${b.farmer_name} (${b.village})`) : ['• No jobs scheduled today'])].join('\n');
   }
 
   // ---- quick add incoming request ----
@@ -63,7 +65,7 @@
   <!-- ===== header ===== -->
   <div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">
     <div>
-      <h2 style="margin:0">🗂️ Manager desk</h2>
+      <h2 style="margin:0"><Icon symbol="🗂️" /> Manager desk</h2>
       <small style="color:var(--muted)">Assign incoming requests, track today's jobs, and handle alerts.</small>
     </div>
     <span style="flex:1"></span>
@@ -83,15 +85,16 @@
   <!-- ===== main workspace: pending queue + today's jobs & alerts ===== -->
   <div class="grid cols2">
     <div class="card">
-      <h3 style="margin-top:0">📥 Pending requests ({pending.length})</h3>
+      <h3 style="margin-top:0"><Icon symbol="📥" /> Pending requests ({pending.length})</h3>
+      <p class="sec-desc">New farmer requests waiting to be scheduled, in queue order.</p>
       {#each pending as b, i}
         <div style="border-bottom:1px solid var(--line);padding:.65rem 0">
           <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap">
-            <b>#{i + 1} {b.farmer_name}</b>
+            <b>{i + 1}. {b.farmer_name}</b>
             <small>({b.village || '—'})</small>
             <span class="pill amber">{sourceIcon[b.source] ?? b.source}</span>
           </div>
-          <p style="margin:.25rem 0"><small>{services[b.service]?.label ?? b.service} · {b.field_acres} acres · {b.requested_date}</small></p>
+          <p style="margin:.3rem 0 0"><small><Icon symbol="🚜" size={13} /> {services[b.service]?.label ?? b.service} · <Icon symbol="📐" size={13} /> {b.field_acres} acres · <Icon symbol="🌱" size={13} /> {b.crop} · <Icon symbol="🗓️" size={13} /> {fmtDate(b.requested_date)}</small></p>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-top:.4rem">
             <select value={draft(b.id).machine_id} onchange={(e) => (draft(b.id).machine_id = Number(e.currentTarget.value))} aria-label="Machine">
               <option value={0}>Machine…</option>
@@ -111,17 +114,18 @@
           </div>
         </div>
       {:else}
-        <p>No pending requests — queue is clear. 🎉</p>
+        <p>No pending requests — queue is clear. <Icon symbol="🎉" /></p>
       {/each}
     </div>
 
     <div style="display:grid;gap:1rem;align-content:start">
       <div class="card">
         <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.4rem">
-          <h3 style="margin:0">🗓️ Today's schedule ({todaysJobs.length})</h3>
+          <h3 style="margin:0"><Icon symbol="🗓️" /> Today's schedule ({todaysJobs.length})</h3>
+          <p class="sec-desc">Machines and operators deployed today, with their time slots.</p>
           <span style="flex:1"></span>
           {#if todaysJobs.length}
-            <button class="btn ghost" onclick={() => copyText(todaysSummary(), "Today's schedule")}>📋 Copy</button>
+            <button class="btn ghost" onclick={() => copyText(todaysSummary(), "Today's schedule")}><Icon symbol="📋" /> Copy</button>
           {/if}
         </div>
         {#each todaysJobs as b (b.id)}
@@ -136,27 +140,27 @@
         {#if todaysJobs.length}
           <div style="display:flex;gap:.4rem;align-items:center;margin-top:.6rem;flex-wrap:wrap">
             <select bind:value={bulkDays} style="width:auto"><option value={1}>+1 day</option><option value={2}>+2 days</option><option value={3}>+3 days</option></select>
-            <button class="btn amber" onclick={() => act(() => api.post('/api/bookings/reschedule-today', { days: bulkDays, reason: '🌧️ Rain' }), 'Rain shift done:')}>🌧️ Shift today's jobs</button>
+            <button class="btn amber" onclick={() => act(() => api.post('/api/bookings/reschedule-today', { days: bulkDays, reason: '🌧️ Rain' }), 'Rain shift done:')}><Icon symbol="🌧️" /> Shift today's jobs</button>
           </div>
         {/if}
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0">⚠️ Alerts &amp; quick links</h3>
-        {#if serviceDue.length}<p style="margin:.25rem 0">⚠ Service due: {serviceDue.length} machine(s)</p>{/if}
-        {#if openBreakdowns.length}<p style="margin:.25rem 0">🚨 Open breakdowns: {openBreakdowns.length}</p>{/if}
-        {#if lowSpares.length}<p style="margin:.25rem 0">📦 Low spares: {lowSpares.length} item(s)</p>{/if}
-        {#if overdueTools.length}<p style="margin:.25rem 0">🔧 Overdue tools: {overdueTools.length}</p>{/if}
+        <h3 style="margin-top:0"><Icon symbol="⚠️" /> Alerts &amp; quick links</h3>
+        {#if serviceDue.length}<p style="margin:.25rem 0"><Icon symbol="⚠" /> Service due: {serviceDue.length} machine(s)</p>{/if}
+        {#if openBreakdowns.length}<p style="margin:.25rem 0"><Icon symbol="🚨" /> Open breakdowns: {openBreakdowns.length}</p>{/if}
+        {#if lowSpares.length}<p style="margin:.25rem 0"><Icon symbol="📦" /> Low spares: {lowSpares.length} item(s)</p>{/if}
+        {#if overdueTools.length}<p style="margin:.25rem 0"><Icon symbol="🔧" /> Overdue tools: {overdueTools.length}</p>{/if}
         {#if !serviceDue.length && !openBreakdowns.length && !lowSpares.length && !overdueTools.length}
-          <p style="margin:.25rem 0">✅ All clear — no alerts.</p>
+          <p style="margin:.25rem 0"><Icon symbol="✅" /> All clear — no alerts.</p>
         {/if}
         <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
-          <button class="btn ghost" onclick={() => go('bookings')}>📞 All bookings</button>
-          <button class="btn ghost" onclick={() => go('jobs')}>🚜 Jobs &amp; diesel</button>
-          <button class="btn ghost" onclick={() => go('maintenance')}>🛠 Maintenance</button>
-          <button class="btn ghost" onclick={() => go('tools')}>🔧 Tools</button>
-          <button class="btn ghost" onclick={() => go('billing')}>🧾 Billing</button>
-          <button class="btn ghost" onclick={() => go('farmers')}>👨‍🌾 Farmers</button>
+          <button class="btn ghost" onclick={() => go('bookings')}><Icon symbol="📞" /> All bookings</button>
+          <button class="btn ghost" onclick={() => go('jobs')}><Icon symbol="🚜" /> Jobs &amp; diesel</button>
+          <button class="btn ghost" onclick={() => go('maintenance')}><Icon symbol="🛠" /> Maintenance</button>
+          <button class="btn ghost" onclick={() => go('tools')}><Icon symbol="🔧" /> Tools</button>
+          <button class="btn ghost" onclick={() => go('billing')}><Icon symbol="🧾" /> Billing</button>
+          <button class="btn ghost" onclick={() => go('farmers')}><Icon symbol="👨‍🌾" /> Farmers</button>
         </div>
       </div>
     </div>
@@ -164,10 +168,10 @@
 
   <!-- ===== secondary tools (collapsed by default) ===== -->
   <details class="card">
-    <summary style="cursor:pointer;font-weight:600">➕ Log new request &amp; manage fleet / operators</summary>
+    <summary style="cursor:pointer;font-weight:600"><Icon symbol="➕" /> Log new request &amp; manage fleet / operators</summary>
     <div class="grid cols2" style="margin-top:1rem">
       <form onsubmit={(e) => { e.preventDefault(); act(() => api.post('/api/bookings', { ...nb, field_id: Number(nb.field_id) || null }), 'Request added to queue:'); }}>
-        <h4 style="margin-top:0">📞 Log incoming request</h4>
+        <h4 style="margin-top:0"><Icon symbol="📞" /> Log incoming request</h4>
         <label>Source</label>
         <select bind:value={nb.source}><option value="call">Phone call</option><option value="missed_call">Missed call</option><option value="whatsapp">WhatsApp</option><option value="walkin">Walk-in</option></select>
         <label>Farmer</label>
@@ -184,7 +188,7 @@
       </form>
 
       <div>
-        <h4 style="margin-top:0">👷 Operators &amp; salary</h4>
+        <h4 style="margin-top:0"><Icon symbol="👷" /> Operators &amp; salary</h4>
         <div style="max-height:320px;overflow-y:auto">
           {#each operators as o}
             <div style="display:flex;gap:.5rem;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:.4rem 0;flex-wrap:wrap">

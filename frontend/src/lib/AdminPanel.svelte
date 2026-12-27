@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
   import { api } from './api';
 
@@ -78,7 +79,7 @@
 
 <div style="display:grid;gap:1rem">
   <div>
-    <h2 style="margin:0">🔐 Admin · manager & operator logins</h2>
+    <h2 style="margin:0"><Icon symbol="🔐" /> Admin · manager & operator logins</h2>
     <small style="color:var(--muted)">
       Signed in as admin <code>{user?.email}</code>. Only farmers can self-signup — create every manager and operator login here and share the credentials with them.
     </small>
@@ -86,14 +87,14 @@
 
   {#if lastCred}
     <div class="ok" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">
-      <span>✅ <b>Share these login details with {lastCred.name} ({lastCred.role}):</b> ID <code>{lastCred.email}</code> · Password <code>{lastCred.password}</code></span>
-      <button class="btn ghost" onclick={copyCred}>📋 Copy details</button>
+      <span><Icon symbol="✅" /> <b>Share these login details with {lastCred.name} ({lastCred.role}):</b> ID <code>{lastCred.email}</code> · Password <code>{lastCred.password}</code></span>
+      <button class="btn ghost" onclick={copyCred}><Icon symbol="📋" /> Copy details</button>
     </div>
   {/if}
 
   <div class="grid cols2">
     <form class="card" onsubmit={createManager}>
-      <h3 style="margin-top:0">👑 Create manager login</h3>
+      <h3 style="margin-top:0"><Icon symbol="👑" /> Create manager login</h3>
       <label for="admin-mgr-name">Manager name</label>
       <input id="admin-mgr-name" bind:value={newMgr.name} required placeholder="e.g. Dharti Manager" />
       <label for="admin-mgr-email">Login ID (email)</label>
@@ -110,7 +111,7 @@
     </form>
 
     <form class="card" id="admin-manager-reset" onsubmit={resetManager}>
-      <h3 style="margin-top:0">🔑 Set / reset manager login</h3>
+      <h3 style="margin-top:0"><Icon symbol="🔑" /> Set / reset manager login</h3>
       <label for="admin-mgr-pick">Manager</label>
       <select id="admin-mgr-pick" bind:value={mgrAcct.manager_id} onchange={() => {
         const m = managers.find((x: any) => x.id === mgrAcct.manager_id);
@@ -133,7 +134,7 @@
   </div>
 
   <div class="card">
-    <h3 style="margin-top:0">👑 Managers</h3>
+    <h3 style="margin-top:0"><Icon symbol="👑" /> Managers</h3>
     <table>
       <thead><tr><th>Name</th><th>Login ID</th><th></th></tr></thead>
       <tbody>
@@ -148,7 +149,7 @@
 
   <div class="grid cols2">
     <form class="card" onsubmit={createOperator}>
-      <h3 style="margin-top:0">🚜 Create operator login</h3>
+      <h3 style="margin-top:0"><Icon symbol="🚜" /> Create operator login</h3>
       <label for="admin-op-name">Operator name</label>
       <input id="admin-op-name" bind:value={newOp.name} required placeholder="e.g. Rajesh Verma" />
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:.5rem">
@@ -169,7 +170,7 @@
     </form>
 
     <form class="card" id="admin-operator-reset" onsubmit={resetOperator}>
-      <h3 style="margin-top:0">🔑 Set / reset operator login</h3>
+      <h3 style="margin-top:0"><Icon symbol="🔑" /> Set / reset operator login</h3>
       <label for="admin-op-pick">Operator</label>
       <select id="admin-op-pick" bind:value={opAcct.operator_id} onchange={() => {
         const o = operators.find((x: any) => x.id === opAcct.operator_id);
@@ -194,7 +195,7 @@
   </div>
 
   <div class="card">
-    <h3 style="margin-top:0">🚜 Operators</h3>
+    <h3 style="margin-top:0"><Icon symbol="🚜" /> Operators</h3>
     <table>
       <thead><tr><th>Name</th><th>Phone</th><th>Login ID</th><th></th></tr></thead>
       <tbody>

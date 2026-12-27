@@ -26,13 +26,13 @@
       forgot: 'Forgot password?', forgotNote: 'No password reset yet — please contact the Dharti office and we will help you sign in.',
       roleTitle: "I'm joining as",
       roles: [
-        { id: 'farmer', icon: '👨‍🌾', label: 'Farmer', desc: 'Book machines, view bills' },
+        { id: 'farmer', icon: '', label: 'Farmer', desc: 'Book machines, view bills' },
       ],
-      operatorNote: '🚜 Admin, manager and operator accounts cannot sign up here — the Dharti admin creates their login ID and password. Log in with the credentials you were given.',
+      operatorNote: ' Admin, manager and operator accounts cannot sign up here — the Dharti admin creates their login ID and password. Log in with the credentials you were given.',
       login: 'Login →', register: 'Sign up →', signingIn: 'Signing in…', creating: 'Creating account…',
       noAccount: "New to Dharti?", hasAccount: 'Already have an account?',
       toRegister: 'Farmer sign up', toLogin: 'Login',
-      secure: '🔒 Your password is stored securely (hashed).',
+      secure: ' Your password is stored securely (hashed).',
     },
     hi: {
       tagline: 'पहली कॉल से फसल के बाद अंतिम भुगतान तक।',
@@ -47,13 +47,13 @@
       forgot: 'पासवर्ड भूल गए?', forgotNote: 'अभी पासवर्ड रीसेट उपलब्ध नहीं है — कृपया धर्ति कार्यालय से संपर्क करें, हम मदद करेंगे।',
       roleTitle: 'मैं शामिल हो रहा हूँ',
       roles: [
-        { id: 'farmer', icon: '👨‍🌾', label: 'किसान', desc: 'मशीन बुक करें, बिल देखें' },
+        { id: 'farmer', icon: '', label: 'किसान', desc: 'मशीन बुक करें, बिल देखें' },
       ],
-      operatorNote: '🚜 एडमिन, मैनेजर और ऑपरेटर खाते यहाँ साइन अप नहीं कर सकते — उनका लॉगिन आईडी और पासवर्ड धर्ति एडमिन बनाता है। दिए गए विवरण से लॉग इन करें।',
+      operatorNote: ' एडमिन, मैनेजर और ऑपरेटर खाते यहाँ साइन अप नहीं कर सकते — उनका लॉगिन आईडी और पासवर्ड धर्ति एडमिन बनाता है। दिए गए विवरण से लॉग इन करें।',
       login: 'लॉग इन →', register: 'साइन अप →', signingIn: 'लॉग इन हो रहा है…', creating: 'खाता बनाया जा रहा है…',
       noAccount: 'धर्ति में नए हैं?', hasAccount: 'पहले से खाता है?',
       toRegister: 'किसान साइन अप', toLogin: 'लॉग इन',
-      secure: '🔒 आपका पासवर्ड सुरक्षित रूप से (हैश करके) रखा जाता है।',
+      secure: ' आपका पासवर्ड सुरक्षित रूप से (हैश करके) रखा जाता है।',
     },
   };
   let t = $derived(copy[lang]);
@@ -167,7 +167,7 @@
   .brand-text h2 { color: #fff; font-size: clamp(1.4rem, 3vw, 2rem); margin: 0 0 1rem; }
   .brand-text ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; font-weight: 550; }
   .form-panel { display: grid; place-content: center; justify-items: center; padding: 1.5rem 1rem 2.5rem; gap: 1rem; }
-  .card_box { width: min(460px, 100%); background: var(--white, #fff); border: 1px solid var(--border, #E5EAE4); border-radius: 20px; padding: 1.6rem; box-shadow: 0 12px 32px rgba(23,61,43,.08); }
+  .card_box { width: min(460px, 100%); background: var(--white, #fff); border: 1px solid var(--border, #E5EAE4); border-radius: 0; padding: 1.6rem; box-shadow: 0 12px 32px rgba(23,61,43,.08); }
   .tabs { display: flex; gap: .5rem; }
   .tabs .btn { flex: 1; }
   h1 { margin: 1.1rem 0 .2rem; font-size: 1.7rem; }
@@ -175,7 +175,7 @@
   .roles { border: 0; margin: 0 0 .6rem; padding: 0; }
   .roles legend { font-size: .82rem; color: var(--muted, #858E87); font-weight: 500; margin-bottom: .45rem; }
   .role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
-  .role-card { margin: 0; padding: .65rem .4rem; text-align: center; border: 1px solid var(--border, #E5EAE4); border-radius: 14px; cursor: pointer; display: grid; gap: .15rem; justify-items: center; transition: border-color .2s ease, background .2s ease; color: var(--ink, #202820); }
+  .role-card { margin: 0; padding: .65rem .4rem; text-align: center; border: 1px solid var(--border, #E5EAE4); border-radius: 0; cursor: pointer; display: grid; gap: .15rem; justify-items: center; transition: border-color .2s ease, background .2s ease; color: var(--ink, #202820); }
   .role-card:hover { border-color: var(--agri, #328451); }
   .role-card.selected { background: var(--mint, #EAF3EB); border-color: var(--agri, #328451); box-shadow: inset 0 0 0 1px var(--agri, #328451); }
   .role-card input { position: absolute; opacity: 0; width: 1px; min-height: 0; }
@@ -191,7 +191,7 @@
   .remember input { width: auto; min-height: 0; accent-color: #328451; }
   .link-btn { background: none; border: 0; color: var(--agri, #328451); font-weight: 650; padding: .4rem; min-height: 44px; }
   .link-btn:hover { text-decoration: underline; color: var(--forest, #173D2B); }
-  .forgot-note, .hint { font-size: .85rem; color: var(--muted, #858E87); background: var(--soft, #F2F4F1); border-radius: 10px; padding: .55rem .7rem; margin: .45rem 0 0; }
+  .forgot-note, .hint { font-size: .85rem; color: var(--muted, #858E87); background: var(--soft, #F2F4F1); border-radius: 0; padding: .55rem .7rem; margin: .45rem 0 0; }
   .submit { width: 100%; margin-top: 1rem; }
   .submit:disabled { opacity: .6; cursor: wait; }
   .switch-line { text-align: center; margin: 1.1rem 0 0; color: var(--muted, #858E87); }

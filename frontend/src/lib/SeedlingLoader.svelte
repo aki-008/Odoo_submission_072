@@ -21,8 +21,8 @@
   .leaf { fill: var(--leaf-green, #75A982); }
   .leaf.left { transform-origin: 60px 56px; animation: unfold-l 1.6s ease-in-out infinite; }
   .leaf.right { transform-origin: 60px 50px; animation: unfold-r 1.6s ease-in-out infinite; }
-  .track { width: 180px; height: 6px; border-radius: 999px; background: var(--mint, #EAF3EB); overflow: hidden; }
-  .bar { height: 100%; width: 40%; border-radius: 999px; background: var(--agri, #328451); animation: fill 1.6s ease-in-out infinite; }
+  .track { width: 180px; height: 6px; border-radius: 0; background: var(--mint, #EAF3EB); overflow: hidden; }
+  .bar { height: 100%; width: 40%; border-radius: 0; background: var(--agri, #328451); animation: fill 1.6s ease-in-out infinite; }
   p { margin: 0; color: var(--muted, #858E87); font-weight: 500; }
   @keyframes seed { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
   @keyframes grow { 0% { stroke-dashoffset: 60; } 55%,100% { stroke-dashoffset: 0; } }

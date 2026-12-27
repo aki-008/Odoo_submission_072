@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { api, inr } from './api';
 
   let { farmers = [], fields = [], bookings = [], invoices = [], machines = [], operators = [], services = {}, user, act, refresh, go }: any = $props();
@@ -17,6 +18,7 @@
   const totalAcres = $derived(myFields.reduce((sum: number, f: any) => sum + (f.acres || 0), 0));
 
   const fmt = (iso: string) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+  const fmtDate = (iso: string) => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const machineName = (id: number) => machines.find((m: any) => m.id == id)?.name ?? '—';
   const operatorName = (id: number) => operators.find((o: any) => o.id == id)?.name ?? '—';
 
@@ -56,7 +58,7 @@
 <div style="display:grid;gap:1rem">
   <div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">
     <div>
-      <h2 style="margin:0">👨‍🌾 Farmer dashboard</h2>
+      <h2 style="margin:0"><Icon symbol="👨‍🌾" /> Farmer dashboard</h2>
       <small style="color:var(--muted)">Book a machine, see your booking status and bills — simple, bilingual and first-come-first-served.</small>
     </div>
     <span style="flex:1"></span>
@@ -75,12 +77,13 @@
       <div class="card"><small>My fields</small><h2 style="margin:.2rem 0">{myFields.length}</h2><small>{totalAcres.toFixed(2)} acres ≈ {(totalAcres / BIGHA).toFixed(1)} bigha</small></div>
       <div class="card"><small>Active bookings</small><h2 style="margin:.2rem 0">{activeBookings.length}</h2><small>{#if nextBooking}Next: {fmt(nextBooking.scheduled_start)}{:else}No visit scheduled yet{/if}</small></div>
       <div class="card"><small>Outstanding balance</small><h2 style="margin:.2rem 0">{inr(outstanding)}</h2><small>{myInvoices.length} bill(s) in my khata</small></div>
-      <div class="card"><small>My details</small><h2 style="margin:.2rem 0">{me.name}</h2><small>{me.village || 'village not set'}{me.phone ? ` · 📞 ${me.phone}` : ''}{#if me.group_discount_pct} · <span class="pill amber">{me.group_name} −{me.group_discount_pct}%</span>{/if}</small></div>
+      <div class="card"><small>My details</small><h2 style="margin:.2rem 0">{me.name}</h2><small>{me.village || 'village not set'}{#if me.phone} · <Icon symbol="📞" size={13} /> {me.phone}{/if}{#if me.group_discount_pct} · <span class="pill amber">{me.group_name} −{me.group_discount_pct}%</span>{/if}</small></div>
     </div>
 
     <div class="grid cols2">
       <form class="card" onsubmit={bookMachine}>
-        <h3 style="margin-top:0">🚜 Book a machine</h3>
+        <h3 style="margin-top:0"><Icon symbol="🚜" /> Book a machine</h3>
+        <p class="sec-desc">Pick a saved field, a service and a date — your request joins the fair queue.</p>
         <label for="fp-field">My field (saved once in acres)</label>
         <select id="fp-field" bind:value={nb.field_id} required>
           <option value={0}>— select my field —</option>
@@ -102,14 +105,17 @@
       </form>
 
       <div class="card">
-        <h3 style="margin-top:0">📋 My bookings ({myBookings.length})</h3>
+        <h3 style="margin-top:0"><Icon symbol="📋" /> My bookings ({myBookings.length})</h3>
+        <p class="sec-desc">Live status of every request, in first-come-first-served order.</p>
         {#each myBookings as b (b.id)}
           <div style="border-bottom:1px solid var(--line);padding:.6rem 0">
-            <b>#{b.id} {services[b.service]?.label ?? b.service}</b>
-            <span class="pill {statusClass(b.status)}">{b.status.replace('_', ' ')}</span>
-            {#if b.status === 'pending'}<small> · queue order #{b.queue_position}</small>{/if}
-            <p style="margin:.25rem 0"><small>{b.field_acres || b.est_qty || 0} acres · {b.crop} · needed {b.requested_date}</small></p>
-            {#if b.scheduled_start}<p style="margin:.25rem 0"><small>🗓️ {fmt(b.scheduled_start)} → {fmt(b.scheduled_end)} · {machineName(b.machine_id)} + {operatorName(b.operator_id)}</small></p>{/if}
+            <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
+              <b>{b.id} · {services[b.service]?.label ?? b.service}</b>
+              <span class="pill {statusClass(b.status)}">{b.status.replace('_', ' ')}</span>
+              {#if b.status === 'pending'}<span class="pill grey">Queue position {b.queue_position}</span>{/if}
+            </div>
+            <p style="margin:.3rem 0 0"><small><Icon symbol="🗓️" size={13} /> {fmtDate(b.requested_date)} · <Icon symbol="🌱" size={13} /> {b.crop} · <Icon symbol="📐" size={13} /> {b.field_acres || b.est_qty || 0} acres</small></p>
+            {#if b.scheduled_start}<p style="margin:.25rem 0"><small><Icon symbol="🗓️" /> {fmt(b.scheduled_start)} → {fmt(b.scheduled_end)} · {machineName(b.machine_id)} + {operatorName(b.operator_id)}</small></p>{/if}
             {#if b.hindi_sms}<p style="margin:.25rem 0"><small>{b.hindi_sms}</small></p>{/if}
           </div>
         {:else}
@@ -120,7 +126,8 @@
 
     <div class="grid cols2">
       <div class="card">
-        <h3 style="margin-top:0">🌾 My fields (saved once, in acres)</h3>
+        <h3 style="margin-top:0"><Icon symbol="🌾" /> My fields (saved once, in acres)</h3>
+        <p class="sec-desc">Saved once in acres — you never need to repeat your field size.</p>
         <table><thead><tr><th>Field</th><th>Village</th><th>Acres</th><th>≈ Bigha</th></tr></thead><tbody>
           {#each myFields as f}
             <tr><td>{f.name}</td><td>{f.village || me.village}</td><td>{f.acres}</td><td>{(f.acres / BIGHA).toFixed(1)}</td></tr>
@@ -132,7 +139,8 @@
       </div>
 
       <form class="card" onsubmit={saveField}>
-        <h3 style="margin-top:0">➕ Save a field</h3>
+        <h3 style="margin-top:0"><Icon symbol="➕" /> Save a field</h3>
+        <p class="sec-desc">Add a field in acres or bigha; we convert it and remember it for you.</p>
         <label for="fp-fname">Field name</label>
         <input id="fp-fname" bind:value={nfield.name} required />
         <label for="fp-fvillage">Village</label>
@@ -148,7 +156,8 @@
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0">🧾 My bills & payment history (no GST on machine hire)</h3>
+      <h3 style="margin-top:0"><Icon symbol="🧾" /> My bills & payment history (no GST on machine hire)</h3>
+      <p class="sec-desc">One clear bill per job — machine hire has no GST. Pay cash, UPI or after crop sale.</p>
       <table><thead><tr><th>Bill #</th><th>What it is for</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Status</th><th>Reminders</th></tr></thead><tbody>
         {#each myInvoices as inv}
           <tr>
