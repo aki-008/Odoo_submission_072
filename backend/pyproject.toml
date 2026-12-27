@@ -10,6 +10,7 @@ dependencies = [
     "pydantic",
     "pandas",
     "openpyxl",
+    "websockets>=17.4",
 ]
 
 [tool.uv]

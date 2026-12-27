@@ -25,7 +25,22 @@ Farm machinery rental management platform (problem statement: `Agri_Equipment_Re
 ```text
 .
 ├── backend/
-│   ├── app.py               # FastAPI API, SQLAlchemy models, auth, and seeding
+│   ├── app.py               # Entrypoint shim (`uvicorn app:app`) → dharti.main
+│   ├── dharti/              # Modular backend package
+│   │   ├── main.py          # App factory, CORS, startup, router wiring
+│   │   ├── config.py        # .env loading + DATABASE_URL
+│   │   ├── database.py      # Engine/session/base, sqlite migrations
+│   │   ├── models.py        # SQLAlchemy models
+│   │   ├── constants.py     # Service rates, travel buffer, bigha factor
+│   │   ├── security.py      # pbkdf2 + HMAC auth, role guards, admin login
+│   │   ├── schemas.py       # Pydantic request models
+│   │   ├── utils.py         # Billing + Hindi SMS helpers
+│   │   ├── operations.py    # Shared helpers (operator summary, job finalize, sessions)
+│   │   ├── seed.py          # Seeding + admin bootstrap
+│   │   ├── agent.py         # Booking-agent NLU/guardrails/tool schemas
+│   │   ├── voice.py         # Sarvam STT/TTS client
+│   │   └── routes/          # auth, catalog, admin, bookings, jobs, tools,
+│   │                        # maintenance, billing, agent_routes (chat+voice)
 │   ├── pyproject.toml       # Python 3.15 dependencies (managed with uv)
 │   └── uv.lock
 ├── frontend/
@@ -99,6 +114,7 @@ On backend startup (and lazily on first auth request in serverless environments)
 ## Key Endpoints
 
 - **Auth:** `POST /api/auth/register` (farmer only), `POST /api/auth/login`
+- **Farmer booking agent:** `POST /api/agent/chat` (chat — understands English/Hinglish/Hindi/Marathi/Gujarati/Tamil/Bengali/Telugu, calls tools, returns a draft), `POST /api/agent/confirm` (final confirmation → creates the booking), `POST /api/agent/cancel-draft`, `POST /api/agent/voice/transcribe` + `POST /api/agent/voice/speak` (Sarvam Saaras STT / Bulbul male-voice TTS for the mic option; needs `SARVAM_API_KEY`), `WS /api/agent/voice/stream` (realtime hands-free: browser PCM → Saaras streaming STT → agent → auto-spoken reply; hosted Sarvam Voice Agents are **not** required)
 - **Admin-only (requires admin bearer token):**
   - `POST /api/operators` — create operator with login ID + password
   - `POST /api/operators/{id}/account` — set/reset operator login
@@ -115,6 +131,12 @@ Seeded on first start: 8 tractors, 5 seed drills, 2 harvesters (CH2 broken down,
 > **Note:** Auth currently gates the UI; some data endpoints remain open for the MVP demo.
 
 ---
+
+## Farmer Booking Agent
+
+On the farmer dashboard, the **Dharti booking assistant** (`frontend/src/lib/AgentChat.svelte`, `backend/agent.py` + `/api/agent/*` in `backend/app.py`) lets a farmer book in their own words — English, Hinglish or Hindi, e.g. *"Mujhe kal seed drill chahiye, 12 bigha"*. It extracts machine/crop/date/area (bigha→acres), asks one clarifying question at a time for what's missing, and calls tools: `list_my_fields`, `list_services`, `get_estimate`, `check_availability`, `list_my_bookings`, `get_my_bills`, `create_booking_draft`. With `LLM_API_KEY` set it uses real LLM tool-calling (OpenAI-compatible); otherwise a built-in offline parser drives the same tools.
+
+**Final confirmation + guardrails:** the agent can only *draft* a booking — no row is written until the farmer taps **Confirm booking** (or replies "yes"), which posts an HMAC confirmation token (15-min TTL, bound to the exact draft + farmer + session) to `/api/agent/confirm`, where everything is re-validated. `farmer_id` always comes from the login token (never from the message/LLM), services/crops are allow-listed, dates must be today…+90 days, fields must belong to the farmer, duplicates warn, estimates are labelled estimates, and messages are length-capped, rate-limited, scope/injection-filtered and audit-logged (`agent_logs`).
 
 ## Feature Map (Problem Statement → MVP)
 

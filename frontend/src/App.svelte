@@ -11,6 +11,7 @@
   import OwnerDashboard from './lib/OwnerDashboard.svelte';
   import OperatorPage from './lib/OperatorPage.svelte';
   import FarmerPage from './lib/FarmerPage.svelte';
+  import AgentChat from './lib/AgentChat.svelte';
   import type { Lang } from './lib/Navbar.svelte';
 
   let lang = $state<Lang>('en');
@@ -77,6 +78,7 @@
     { href: '#manager', icon: '🗂️', label: 'Manager desk', roles: ['manager', 'staff'] },
     { href: '#operator', icon: '🚜', label: 'My jobs & field log', roles: ['operator'] },
     { href: '#farmer', icon: '👨‍🌾', label: 'My farm & bills', roles: ['farmer'] },
+    { href: '#assistant', icon: '🤖', label: 'Dharti booking assistant — baat karke book karo', roles: ['farmer'] },
     { href: '#bookings', icon: '📞', label: 'Booking inbox & queue', roles: ['manager', 'staff'] },
     { href: '#jobs', icon: '🚜', label: 'Field jobs & diesel', roles: ['manager', 'staff'] },
     { href: '#tools', icon: '🔧', label: 'Small tools', roles: ['manager', 'staff'] },
@@ -132,6 +134,7 @@
   let newSpare = $state({ name: '', qty: 0, min_qty: 1 });
 
   const farmerFields = (fid: number) => fields.filter((x) => x.farmer_id == fid);
+  const assistantFarmer = $derived(farmers.find((f: any) => f.id == user?.farmer_id) ?? null);
   const scheduled = $derived(bookings.filter((b) => ['scheduled', 'in_progress', 'confirmed'].includes(b.status)));
   const pending = $derived(bookings.filter((b) => b.status === 'pending'));
   const jobHours = $derived(Math.max(0, job.end_meter - job.start_meter - job.stuck_hours));
@@ -269,6 +272,18 @@
 
   {#if tab === 'farmer'}
     <FarmerPage {farmers} {fields} {bookings} {invoices} {machines} {operators} {services} {user} {act} refresh={loadAll} go={(t: string) => (tab = t)} />
+  {/if}
+
+  {#if tab === 'assistant'}
+    {#if assistantFarmer}
+      <AgentChat farmer={assistantFarmer} {services} refresh={loadAll} hideHeading />
+    {:else}
+      <div class="card">
+        <h3 style="margin-top:0">Assistant ke liye profile link chahiye</h3>
+        <p>Your login <b>{user?.email}</b> is not linked to a farmer profile yet, so the assistant can't book for you.</p>
+        <p><small>Please ask the Dharti office to link your login to your farmer khata record, then open this again.</small></p>
+      </div>
+    {/if}
   {/if}
 
   {#if tab === 'manager'}
